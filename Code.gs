@@ -46,7 +46,8 @@ function lista_() {
   const rows = last > 1 ? g.getRange(2, 1, last - 1, COLONNE).getDisplayValues() : [];
   const books = rows.filter(r => r[2].trim() !== '');
   const index = {};
-  books.forEach((b, i) => { index[norm_(b[0]) + '|' + norm_(b[2])] = i; });
+  // più edizioni dello stesso libro (stesso autore e titolo) ricevono tutte il macrogenere
+  books.forEach((b, i) => { const k = norm_(b[0]) + '|' + norm_(b[2]); (index[k] = index[k] || []).push(i); });
   const macro = books.map(() => []);
   const sheets = [];
   ss.getSheets().forEach(sh => {
@@ -57,8 +58,7 @@ function lista_() {
     if (n < 2) return;
     sh.getRange(1, 1, n, 3).getDisplayValues().forEach(r => {
       const k = norm_(r[0]) + '|' + norm_(r[2]);
-      const i = index[k];
-      if (i !== undefined && macro[i].indexOf(name) < 0) macro[i].push(name);
+      (index[k] || []).forEach(i => { if (macro[i].indexOf(name) < 0) macro[i].push(name); });
     });
   });
   return { ok: true, sheets: sheets, books: books.map((b, i) => b.concat([macro[i].join('|')])), ts: new Date().toISOString() };
@@ -134,9 +134,12 @@ function aggiorna_(req) {
     const ss = SpreadsheetApp.getActiveSpreadsheet();
     const g = ss.getSheetByName(FOGLIO_GLOBALE);
     const last = g.getLastRow();
-    const dati = last > 1 ? g.getRange(2, 1, last - 1, 3).getDisplayValues() : [];
+    const dati = last > 1 ? g.getRange(2, 1, last - 1, COLONNE).getDisplayValues() : [];
     const kOld = norm_(o.autore) + '|' + norm_(o.titolo), kNew = norm_(riga[0]) + '|' + norm_(riga[2]);
-    const i = dati.findIndex(r => norm_(r[0]) + '|' + norm_(r[2]) === kOld);
+    // con più edizioni dello stesso libro scelgo la riga identica in tutti i campi; altrimenti la prima con autore+titolo
+    const full = Array.isArray(o.riga) ? o.riga.map(x => String(x).trim()).join('\u0001') : null;
+    let i = full ? dati.findIndex(r => r.map(x => String(x).trim()).join('\u0001') === full) : -1;
+    if (i < 0) i = dati.findIndex(r => norm_(r[0]) + '|' + norm_(r[2]) === kOld);
     if (i < 0) return { ok: false, error: 'Libro non trovato nel foglio (forse è stato modificato altrove): premi Aggiorna e riprova.' };
     if (kNew !== kOld && !req.force && dati.some(r => norm_(r[0]) + '|' + norm_(r[2]) === kNew)) {
       return { ok: false, duplicate: true, error: 'Esiste già un altro libro con questo autore e titolo' };
