@@ -9,7 +9,8 @@ const FOGLIO_GLOBALE = 'GLOBALE';
 const COLONNE = 9;               // AUTORE ... FORMATO
 const FOGLIO_TRAME = 'TRAME';    // trame inserite a mano dall'app (creato in automatico)
 const FOGLIO_BIO = 'BIO_AUTORI'; // biografie degli autori (creato in automatico; NON il macrogenere Biografie)
-const SERVIZIO_ = [FOGLIO_GLOBALE, FOGLIO_TRAME, FOGLIO_BIO].map(x => x.toUpperCase());
+const FOGLIO_LETTI = 'APP_LETTI'; // libri letti / non letti (creato in automatico)
+const SERVIZIO_ = [FOGLIO_GLOBALE, FOGLIO_TRAME, FOGLIO_BIO, FOGLIO_LETTI].map(x => x.toUpperCase());
 
 function doPost(e) {
   try {
@@ -182,7 +183,8 @@ function aggiorna_(req) {
  */
 const SPEC_ = {
   plot: { name: FOGLIO_TRAME, head: ['AUTORE', 'TITOLO', 'TRAMA', 'FONTE', 'TIPO', 'LINK', 'DATA', 'AGG'], keys: 2, w: 3 },
-  bio:  { name: FOGLIO_BIO,   head: ['AUTORE', 'BIOGRAFIA', 'FONTE', 'TIPO', 'LINK', 'DATA', 'AGG'], keys: 1, w: 2 }
+  bio:  { name: FOGLIO_BIO,   head: ['AUTORE', 'BIOGRAFIA', 'FONTE', 'TIPO', 'LINK', 'DATA', 'AGG'], keys: 1, w: 2 },
+  read: { name: FOGLIO_LETTI, head: ['AUTORE', 'TITOLO', 'LETTO', 'NOTE', 'TIPO', 'LINK', 'DATA', 'AGG'], keys: 2, w: 2 }
 };
 
 function foglio_(kind) {
@@ -218,7 +220,7 @@ function righe_(sh, n) {
 function testi_(since) {
   migraBio_();
   const out = { ok: true, now: Date.now() };
-  ['plot', 'bio'].forEach(kind => {
+  ['plot', 'bio', 'read'].forEach(kind => {
     const sp = SPEC_[kind];
     const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(sp.name);
     const n = sp.head.length;
@@ -234,7 +236,7 @@ function salvaTesti_(req) {
   try {
     migraBio_(true);
     const res = { ok: true, saved: 0, skipped: 0 };
-    ['plot', 'bio'].forEach(kind => {
+    ['plot', 'bio', 'read'].forEach(kind => {
       const items = req[kind] || [];
       if (!items.length) return;
       const sp = SPEC_[kind], n = sp.head.length, sh = foglio_(kind);

@@ -55,7 +55,12 @@ ul.list{list-style:none;margin:0;padding:0}
 .au{font-size:13px;letter-spacing:.02em;color:var(--bind2);font-weight:600}
 .ti{font:500 19px/1.25 Literata,Georgia,serif;grid-column:1}
 .meta{font-size:14px;color:var(--mut);grid-column:1}
-.fmt{grid-row:1/span 3;grid-column:2;align-self:center;font-size:12px;font-weight:600;border:1px solid var(--line);border-radius:6px;padding:3px 7px;color:var(--mut)}
+.side{grid-row:1/span 3;grid-column:2;align-self:center;display:flex;flex-direction:column;align-items:flex-end;gap:6px}
+.fmt{font-size:12px;font-weight:600;border:1px solid var(--line);border-radius:6px;padding:3px 7px;color:var(--mut)}
+.rd{min-height:34px;min-width:96px;border-radius:999px;border:1px solid var(--line);background:var(--card);font-size:13px;color:var(--mut)}
+.rd[aria-pressed=true]{background:var(--bind2);border-color:var(--bind2);color:#fff;font-weight:600}
+.fmts{flex-wrap:wrap}.fsep{width:8px}
+#bulkRead{display:inline-flex;gap:6px;flex-wrap:wrap;margin-left:8px;vertical-align:middle}
 .new{background:var(--brass);color:#fff;border-radius:4px;font-size:11px;padding:1px 6px;margin-left:6px;vertical-align:2px}
 .more{display:block;margin:18px auto;min-height:44px;padding:0 22px;border-radius:10px;border:1px solid var(--line);background:var(--card)}
 .empty{padding:40px 0;color:var(--mut);text-align:center}
@@ -85,6 +90,8 @@ form input,form select,form textarea{min-height:44px;border-radius:8px;border:1p
 .pals{display:flex;flex-wrap:wrap;gap:10px;margin:6px 0 16px}.pal{display:flex;align-items:center;gap:8px;min-height:44px;padding:0 12px 0 6px;border-radius:999px;border:2px solid var(--line);background:var(--card);font-size:14px}.pal i{width:30px;height:30px;border-radius:50%;display:block}.pal[aria-pressed=true]{border-color:var(--ink)}
 .insp{position:fixed;right:max(16px,env(safe-area-inset-right));bottom:max(16px,env(safe-area-inset-bottom));z-index:5;background:var(--brass);color:#fff;border:0;border-radius:999px;min-height:52px;padding:0 22px;font:700 15px Inter,sans-serif;letter-spacing:.06em;box-shadow:0 6px 18px #0004}
 .insp:hover{filter:brightness(1.08)}
+.fbtn2{min-height:42px;padding:0 14px;border-radius:999px;border:1px solid var(--line);background:var(--chip);font-size:14px}
+.fbtn2[aria-pressed=true]{background:var(--bind2);border-color:var(--bind2);color:#fff;font-weight:600}
 form .ck,.ck{display:flex;align-items:center;gap:10px;min-height:44px;border-bottom:1px solid var(--line);cursor:pointer;font-size:16px;color:var(--ink)}
 .ck input{width:20px;height:20px;accent-color:var(--bind2)}.ck small{margin-left:auto;color:var(--mut)}
 .ig h3{font:600 18px Literata,Georgia,serif;margin:16px 0 4px}
@@ -95,7 +102,7 @@ main{padding-bottom:90px}
 .li{display:block;width:100%;text-align:left;border:0;border-bottom:1px solid var(--line);background:none;padding:10px 2px;min-height:44px}
 .li:hover{background:var(--chip)}.li small{display:block;color:var(--mut);font-size:13px}
 .steps{padding-left:1.2em}.steps li{margin-bottom:6px}
-@media(max-width:600px){.top h1{flex:1 1 100%}.hbtn{flex:1;padding:0 6px;font-size:14px}.tools .count{flex:1 1 100%}dl{grid-template-columns:7em minmax(0,1fr)}.g2{grid-template-columns:1fr}.ti{font-size:17px}}
+@media(max-width:600px){.fbtn{flex:1 1 calc(50% - 5px)}.fsep{display:none}.top h1{flex:1 1 100%}.hbtn{flex:1;padding:0 6px;font-size:14px}.tools .count{flex:1 1 100%}dl{grid-template-columns:7em minmax(0,1fr)}.g2{grid-template-columns:1fr}.ti{font-size:17px}}
 </style>
 <script>
 window.PALS=[['bordeaux','Bordeaux','#6e1a26','#c25a68'],['verde','Verde bottiglia','#1f4d3a','#5fae8a'],['blu','Blu notte','#1d3557','#6c9bd2'],['petrolio','Petrolio','#0f4c5c','#4fb3c4'],['prugna','Prugna','#4a2545','#b07aa8'],['terracotta','Terracotta','#8a3b1e','#e08a62'],['grafite','Grafite','#2f3337','#9aa3ab']];
@@ -199,7 +206,7 @@ function save(st,k,obj){
   if(DB.ok)DB.put(st,k,obj[k]).catch(()=>{DB.ok=false;LS.set('bib.'+st,obj)});
   else LS.set('bib.'+st,obj);
 }
-let state={q:'',macro:'',fmts:new Set(LS.get('bib.fmts',[])),sort:'au',shown:80};
+let state={q:'',macro:'',fmts:new Set(LS.get('bib.fmts',[])),reads:new Set(LS.get('bib.rfilt',[])),sort:'au',shown:80};
 let rows=[];
 
 function setStatus(h){$('#status').innerHTML=h}
@@ -243,18 +250,29 @@ function build(){
 /* formato: Ebook (EPUB, PDF e altri digitali) / Cartacei; nessuno o entrambi = tutti */
 const fmtType=b=>{const f=String(b[8]||'').trim().toUpperCase();return !f?'':f==='CARTACEO'?'cart':'ebook'};
 const fmtOk=b=>state.fmts.size!==1||state.fmts.has(fmtType(b));
+/* letto / non letto: per opera (autore+titolo), sincronizzato nel foglio APP_LETTI */
+let reads=LS.get('bib.reads',{});
+const isRead=b=>!!(reads[key(b)]&&reads[key(b)].r);
+const readOk=b=>state.reads.size!==1||(state.reads.has('si')?isRead(b):!isRead(b));
+function setRead(list,val){
+  for(const b of list){const k=key(b);if(isRead(b)===val)continue;reads[k]={r:val,ts:Date.now(),pending:true};
+    queue.read[k]=[b[0],b[2],val?'SÌ':'NO','',val?'LETTO':'NON LETTO',''];}
+  LS.set('bib.reads',reads);LS.set('bib.queue',queue);render();flush();
+}
 function drawChips(){
   const cnt={};let none=0,all=0;const fc={ebook:0,cart:0};
   for(const b of data.books){
     const t=fmtType(b);if(t)fc[t]++;
-    if(!fmtOk(b))continue;all++;
+    if(!fmtOk(b)||!readOk(b))continue;all++;
     const m=b[9]?b[9].split('|'):[];if(!m.length)none++;for(const x of m)cnt[x]=(cnt[x]||0)+1}
   const ch=[['', 'Tutti',all],...data.sheets.map(s=>[s,s,cnt[s]||0])];
   if(none)ch.push(['__none','Senza macrogenere',none]);
   const el=$('#chips'),sl=el.scrollLeft;
   el.innerHTML=ch.map(([v,l,n])=>`<button class="chip" type="button" data-m="${esc(v)}" aria-pressed="${state.macro===v}">${esc(l)}<small>${n}</small></button>`).join('');
   el.scrollLeft=sl;
-  $('#fmts').innerHTML=[['ebook','Ebook',fc.ebook],['cart','Cartacei',fc.cart]].map(([v,l,n])=>`<button class="fbtn" type="button" data-f="${v}" aria-pressed="${state.fmts.has(v)}">${l}<small>${n.toLocaleString('it-IT')}</small></button>`).join('');
+  const nr=data.books.filter(isRead).length;
+  $('#fmts').innerHTML=[['ebook','Ebook',fc.ebook],['cart','Cartacei',fc.cart]].map(([v,l,n])=>`<button class="fbtn" type="button" data-f="${v}" aria-pressed="${state.fmts.has(v)}">${l}<small>${n.toLocaleString('it-IT')}</small></button>`).join('')+
+    '<span class="fsep"></span>'+[['si','Letti',nr],['no','Da leggere',data.books.length-nr]].map(([v,l,n])=>`<button class="fbtn" type="button" data-r="${v}" aria-pressed="${state.reads.has(v)}">${l}<small>${n.toLocaleString('it-IT')}</small></button>`).join('');
 }
 function render(reset){
   drawChips();
@@ -263,7 +281,7 @@ function render(reset){
   const terms=norm(state.q).split(' ').filter(Boolean);
   rows=data.books.filter(b=>{
     if(state.macro==='__none'){if(b[9])return false}else if(state.macro&&!(b[9]||'').split('|').includes(state.macro))return false;
-    if(!fmtOk(b))return false;
+    if(!fmtOk(b)||!readOk(b))return false;
     if(!terms.length)return true;
     const h=norm(b.slice(0,9).join(' '));return terms.every(t=>h.includes(t));
   });
@@ -272,9 +290,10 @@ function render(reset){
   else if(state.sort==='yr')rows.sort((a,b)=>yr(b)-yr(a));
   else if(state.sort==='new')rows.sort((a,b)=>(firstSeen[key(b)]||0)-(firstSeen[key(a)]||0));
   const recent=Date.now()-14*864e5;
-  $('#count').textContent=`${rows.length.toLocaleString('it-IT')} libr${rows.length===1?'o':'i'}`;
+  const rr=rows.filter(isRead).length;
+  $('#count').innerHTML=`${rows.length.toLocaleString('it-IT')} libr${rows.length===1?'o':'i'} · ${rr.toLocaleString('it-IT')} letti`+(rows.length?` <span id="bulkRead">${rr<rows.length?`<button class="lnk" type="button" data-all="1">Segna tutti come letti</button>`:''}${rr?`<button class="lnk" type="button" data-all="0">Segna tutti come da leggere</button>`:''}</span>`:'');
   $('#list').innerHTML=rows.slice(0,state.shown).map((b,i)=>`<li class="book" tabindex="0" data-i="${i}">
-    <span class="au">${esc(b[0])}</span><span class="fmt">${esc(b[8]||'—')}</span>
+    <span class="au">${esc(b[0])}</span><span class="side"><span class="fmt">${esc(b[8]||'—')}</span><button class="rd" type="button" data-rd="${i}" aria-pressed="${isRead(b)}" title="Letto / da leggere">${isRead(b)?'✓ Letto':'Da leggere'}</button></span>
     <span class="ti">${esc(b[2])}${(firstSeen[key(b)]||0)>recent?'<span class="new">nuovo</span>':''}</span>
     <span class="meta">${esc([b[4],b[6],b[7]].filter(Boolean).join(' · '))}</span></li>`).join('');
   $('#more').hidden=rows.length<=state.shown;
@@ -291,7 +310,8 @@ function openBook(b){
   $('#bkT').textContent=b[2];
   const m=(b[9]||'').split('|').filter(Boolean);
   $('#bkB').innerHTML=`<dl>${F.map((f,i)=>i===2?'':`<dt>${LAB[i]}</dt><dd>${esc(b[i]||'—')}</dd>`).join('')}<dt>Macrogenere</dt><dd>${esc(m.join(', ')||'—')}</dd></dl>
-  <div class="row"><button class="primary" type="button" id="bPlot">Trama</button><button class="sec" type="button" id="bBio">Biografia autore</button><button class="sec" type="button" id="bEdit">Modifica dati</button></div>${shopLinks(b)}`;
+  <div class="row"><button class="primary" type="button" id="bPlot">Trama</button><button class="sec" type="button" id="bBio">Biografia autore</button><button class="sec" type="button" id="bEdit">Modifica dati</button><button class="rd" type="button" id="bRead" aria-pressed="${isRead(b)}" style="min-height:46px">${isRead(b)?'✓ Letto':'Segna come letto'}</button></div>${shopLinks(b)}`;
+  $('#bRead').onclick=()=>{setRead([b],!isRead(b));openBook(b)};
   $('#bPlot').onclick=()=>showPlot(b);
   $('#bBio').onclick=()=>showBio(b);
   $('#bEdit').onclick=()=>editBook(b);
@@ -348,7 +368,7 @@ function overlap(want,got){const w=tokens(want);if(!w.length)return norm(want)==
 function strip(html){const d=new DOMParser().parseFromString(html,'text/html');return d.body.textContent.replace(/\[\d+\]/g,'').replace(/\n{3,}/g,'\n\n').trim()}
 const isCurated=a=>/a cura di/i.test(a);
 
-const APP_VERSION='2026.12.08-17';
+const APP_VERSION='2026.12.08-18';
 /* Stato delle fonti: ogni fonte che sbaglia va in pausa da sola, le altre continuano */
 const SRC={gb:{name:'Google Books',until:0,err:''},wp:{name:'Wikipedia',until:0,err:''},ol:{name:'Open Library',until:0,err:''}};
 let gbBlockedUntil=0; // compatibilità
@@ -619,16 +639,19 @@ function showList(kind,cat){
 }
 $('#liB').addEventListener('click',e=>{const t=e.target.closest('.li');if(!t)return;const x=window._li[+t.dataset.li];if(t.dataset.k==='plot')openBook(x.b);else showBio(x.b)});
 /* ---------- ISPIRAMI: 5 libri a caso per ogni macrogenere scelto ---------- */
-let inspSel=new Set(LS.get('bib.insp',[]));
+let inspSel=new Set(LS.get('bib.insp',[]));let inspR=LS.get('bib.inspR','tutti');
+const inspOk=b=>fmtOk(b)&&(inspR==='tutti'||(inspR==='letti'?isRead(b):!isRead(b)));
 function inspPick(){
   if(!data)return;
-  const cnt={};for(const b of data.books){if(!fmtOk(b))continue;for(const m of (b[9]||'').split('|').filter(Boolean))cnt[m]=(cnt[m]||0)+1}
+  const cnt={};for(const b of data.books){if(!inspOk(b))continue;for(const m of (b[9]||'').split('|').filter(Boolean))cnt[m]=(cnt[m]||0)+1}
   const fl=state.fmts.size===1?(state.fmts.has('ebook')?' (solo ebook)':' (solo cartacei)'):'';
   $('#inT').textContent='Ispirami';
   $('#inB').innerHTML=`<p style="margin-top:0">Scegli i generi: ti propongo 5 libri a caso per ciascuno${esc(fl)}.</p>
-  <div class="row" style="margin-bottom:6px"><button class="sec" type="button" id="inAll">Tutti</button><button class="sec" type="button" id="inNone">Nessuno</button></div>
+  <div class="row" role="radiogroup" aria-label="Lettura" style="margin-bottom:10px">${[['tutti','Tutti i libri'],['letti','Già letti'],['non','Da leggere']].map(([v,l])=>`<button class="fbtn2" type="button" data-ir="${v}" aria-pressed="${inspR===v}">${l}</button>`).join('')}</div>
+  <div class="row" style="margin-bottom:6px"><button class="sec" type="button" id="inAll">Tutti i generi</button><button class="sec" type="button" id="inNone">Nessuno</button></div>
   <form id="fInsp">${data.sheets.filter(s=>cnt[s]).map(s=>`<label class="ck"><input type="checkbox" value="${esc(s)}" ${inspSel.has(s)?'checked':''}>${esc(s)}<small>${cnt[s]}</small></label>`).join('')}
   <p class="msg err" id="inMsg"></p><div class="row" style="position:sticky;bottom:0;background:var(--card);padding:10px 0"><button class="primary" type="submit">OK, ispirami</button></div></form>`;
+  $('#inB').querySelectorAll('[data-ir]').forEach(x=>x.onclick=()=>{const keep=new Set([...$('#fInsp').querySelectorAll('input:checked')].map(i=>i.value));inspR=x.dataset.ir;LS.set('bib.inspR',inspR);inspSel=keep;inspPick()});
   $('#inAll').onclick=()=>$('#fInsp').querySelectorAll('input').forEach(x=>x.checked=true);
   $('#inNone').onclick=()=>$('#fInsp').querySelectorAll('input').forEach(x=>x.checked=false);
   $('#fInsp').onsubmit=e=>{e.preventDefault();inspSel=new Set([...e.target.querySelectorAll('input:checked')].map(x=>x.value));
@@ -638,9 +661,9 @@ function inspPick(){
 }
 function inspShow(){
   const shuffle=a=>{for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
-  const groups=data.sheets.filter(s=>inspSel.has(s)).map(s=>[s,shuffle(data.books.filter(b=>fmtOk(b)&&(b[9]||'').split('|').includes(s))).slice(0,5)]);
+  const groups=data.sheets.filter(s=>inspSel.has(s)).map(s=>[s,shuffle(data.books.filter(b=>inspOk(b)&&(b[9]||'').split('|').includes(s))).slice(0,5)]);
   window._insp=[];
-  $('#inT').textContent='Ecco i tuoi spunti';
+  $('#inT').textContent='Ecco i tuoi spunti'+(inspR==='letti'?' (già letti)':inspR==='non'?' (da leggere)':'');
   $('#inB').innerHTML=groups.map(([s,list])=>`<div class="ig"><h3>${esc(s)}</h3>${list.length?list.map(b=>{window._insp.push(b);return `<button class="li" type="button" data-ib="${window._insp.length-1}">${esc(b[2])}<small>${esc([b[0],b[8]].filter(Boolean).join(' · '))}</small></button>`}).join(''):'<p class="src">Nessun libro con il filtro attuale.</p>'}</div>`).join('')+
     `<div class="row" style="position:sticky;bottom:0;background:var(--card);padding:12px 0"><button class="primary" type="button" id="inAgain">Rimescola</button><button class="sec" type="button" id="inBack">Cambia generi</button></div>`;
   $('#inAgain').onclick=inspShow;$('#inBack').onclick=inspPick;
@@ -681,7 +704,7 @@ $('#dSet').addEventListener('click',e=>{const l=e.target.closest('[data-list]');
 let manualMsg='';
 /* ---------- trame e biografie condivise tramite i fogli TRAME e BIO_AUTORI ---------- */
 // coda di invio: chiave -> riga; [autore,titolo,testo,fonte,tipo,link] / [autore,testo,fonte,tipo,link]
-let queue=LS.get('bib.queue',{plot:{},bio:{}});let qTimer=null,flushing=null,oldScript=false;
+let queue=LS.get('bib.queue',{plot:{},bio:{}});queue.read=queue.read||{};let qTimer=null,flushing=null,oldScript=false;
 const plotLabel=p=>p.label||`${p.kind} da ${p.src}${p.ed?` (${p.ed})`:''}${p.lang&&p.lang!=='it'?' · lingua: '+p.lang:''}`;
 const bioLabel=r=>r.label||`${r.src}: ${r.title}`;
 function enqPlot(a,ti,p,tipo){
@@ -696,11 +719,12 @@ async function flush(){
   if(flushing)return flushing;
   flushing=(async()=>{
     while(!oldScript&&cfg.url&&!window.__DEMO){
-      const pk=Object.keys(queue.plot).slice(0,40),bk=Object.keys(queue.bio).slice(0,40);
-      if(!pk.length&&!bk.length)break;
-      try{await call({action:'putTexts',plot:pk.map(k=>queue.plot[k]),bio:bk.map(k=>queue.bio[k])})}
+      const pk=Object.keys(queue.plot).slice(0,40),bk=Object.keys(queue.bio).slice(0,40),rk=Object.keys(queue.read).slice(0,200);
+      if(!pk.length&&!bk.length&&!rk.length)break;
+      try{await call({action:'putTexts',plot:pk.map(k=>queue.plot[k]),bio:bk.map(k=>queue.bio[k]),read:rk.map(k=>queue.read[k])})}
       catch(e){if(/sconosciuta/i.test(e.message))oldScript=true;break}
       for(const k of pk){delete queue.plot[k];const c=plots[k];if(c&&(c.pending||c.delPending)){delete c.pending;delete c.delPending;save('plots',k,plots)}}
+      for(const k of rk){delete queue.read[k];if(reads[k])delete reads[k].pending}if(rk.length)LS.set('bib.reads',reads);
       for(const k of bk){delete queue.bio[k];const c=bios[k];if(c&&(c.pending||c.delPending)){delete c.pending;delete c.delPending;save('bios',k,bios)}}
       LS.set('bib.queue',queue);
     }
@@ -722,6 +746,8 @@ async function syncManual(){
   };
   for(const r of j.plot||[])apply(plots,'plots',norm(r[0])+'|'+norm(r[1]),r[4],r[2],r[3],r[5],r[7]);
   for(const r of j.bio||[])apply(bios,'bios',norm(r[0]),r[3],r[1],r[2],r[4],r[6]);
+  let rc=0;for(const r of j.read||[]){const k=norm(r[0])+'|'+norm(r[1]);if(reads[k]&&reads[k].pending)continue;reads[k]={r:r[4]==='LETTO',ts:r[7]};rc++}
+  if(rc){LS.set('bib.reads',reads);render()}
   LS.set('bib.tsince',j.now);
   drawBulk();
 }
@@ -813,10 +839,17 @@ $('#fSet').addEventListener('submit',async e=>{
 /* ---------- eventi ---------- */
 let qt;$('#q').addEventListener('input',e=>{clearTimeout(qt);qt=setTimeout(()=>{state.q=e.target.value;render(true)},120)});
 $('#chips').addEventListener('click',e=>{const c=e.target.closest('.chip');if(!c)return;state.macro=c.dataset.m;document.querySelectorAll('.chip').forEach(x=>x.setAttribute('aria-pressed',x===c));render(true)});
-$('#fmts').addEventListener('click',e=>{const c=e.target.closest('.fbtn');if(!c)return;const v=c.dataset.f;state.fmts.has(v)?state.fmts.delete(v):state.fmts.add(v);LS.set('bib.fmts',[...state.fmts]);render(true)});
+$('#fmts').addEventListener('click',e=>{const c=e.target.closest('.fbtn');if(!c)return;
+  if(c.dataset.r){const v=c.dataset.r;state.reads.has(v)?state.reads.delete(v):state.reads.add(v);LS.set('bib.rfilt',[...state.reads]);render(true);return}
+  const v=c.dataset.f;state.fmts.has(v)?state.fmts.delete(v):state.fmts.add(v);LS.set('bib.fmts',[...state.fmts]);render(true)});
 $('#fSort').addEventListener('change',e=>{state.sort=e.target.value;render(true)});
+$('#count').addEventListener('click',e=>{const t=e.target.closest('[data-all]');if(!t)return;const val=t.dataset.all==='1';
+  const n=rows.filter(b=>isRead(b)!==val).length;
+  if(!t.dataset.ok){$('#bulkRead').innerHTML=`<button class="lnk" type="button" data-all="${val?1:0}" data-ok="1" style="border-color:var(--bind2)">Conferma: ${n.toLocaleString('it-IT')} libri come ${val?'letti':'da leggere'}</button><button class="lnk" type="button" data-undo="1">Annulla</button>`;return}
+  setRead(rows,val)});
+$('#count').addEventListener('click',e=>{if(e.target.closest('[data-undo]'))render()});
 $('#more').addEventListener('click',()=>{state.shown+=200;render()});
-$('#list').addEventListener('click',e=>{const li=e.target.closest('.book');if(li)openBook(rows[+li.dataset.i])});
+$('#list').addEventListener('click',e=>{const r=e.target.closest('.rd');if(r){e.stopPropagation();const b=rows[+r.dataset.rd];setRead([b],!isRead(b));return}const li=e.target.closest('.book');if(li)openBook(rows[+li.dataset.i])});
 $('#list').addEventListener('keydown',e=>{if(e.key==='Enter'){const li=e.target.closest('.book');if(li)openBook(rows[+li.dataset.i])}});
 document.addEventListener('click',e=>{if(e.target.closest('[data-close]'))e.target.closest('dialog').close()});
 $('#bAdd').onclick=()=>{$('#addMsg').textContent='';$('#dAdd').showModal()};
