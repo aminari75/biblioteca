@@ -8,6 +8,7 @@ const PIN = 'CAMBIAMI';          // scegli un PIN tuo (lettere e numeri)
 const FOGLIO_GLOBALE = 'GLOBALE';
 const COLONNE = 9;               // AUTORE ... FORMATO
 const FOGLIO_TRAME = 'TRAME';    // trame inserite a mano dall'app (creato in automatico)
+const FOGLIO_BIO = 'BIOGRAFIE';  // biografie inserite a mano dall'app (creato in automatico)
 
 function doPost(e) {
   try {
@@ -17,6 +18,7 @@ function doPost(e) {
     if (req.action === 'list') return out_(lista_());
     if (req.action === 'add') return out_(aggiungi_(req.book || {}, !!req.force));
     if (req.action === 'setPlot') return out_(salvaTrama_(req));
+    if (req.action === 'setBio') return out_(salvaBio_(req));
     return out_({ ok: false, error: 'Azione sconosciuta' });
   } catch (err) {
     return out_({ ok: false, error: String(err) });
@@ -48,7 +50,7 @@ function lista_() {
   const sheets = [];
   ss.getSheets().forEach(sh => {
     const name = sh.getName();
-    if (name === FOGLIO_GLOBALE || name === FOGLIO_TRAME) return;
+    if (name === FOGLIO_GLOBALE || name === FOGLIO_TRAME || name === FOGLIO_BIO) return;
     sheets.push(name);
     const n = sh.getLastRow();
     if (n < 2) return;
@@ -60,7 +62,9 @@ function lista_() {
   });
   const tr = ss.getSheetByName(FOGLIO_TRAME);
   const manual = tr && tr.getLastRow() > 1 ? tr.getRange(2, 1, tr.getLastRow() - 1, 5).getDisplayValues().filter(r => r[2].trim() !== '') : [];
-  return { ok: true, sheets: sheets, books: books.map((b, i) => b.concat([macro[i].join('|')])), manual: manual, ts: new Date().toISOString() };
+  const bs = ss.getSheetByName(FOGLIO_BIO);
+  const manualBio = bs && bs.getLastRow() > 1 ? bs.getRange(2, 1, bs.getLastRow() - 1, 4).getDisplayValues().filter(r => r[1].trim() !== '') : [];
+  return { ok: true, sheets: sheets, books: books.map((b, i) => b.concat([macro[i].join('|')])), manual: manual, manualBio: manualBio, ts: new Date().toISOString() };
 }
 
 function aggiungi_(b, force) {
@@ -141,6 +145,38 @@ function salvaTrama_(req) {
     if (!trama) { if (row) sh.deleteRow(row); return { ok: true, deleted: !!row }; }
     const val = [[autore, titolo, trama, String(req.fonte || '').trim(), Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm')]];
     if (row) sh.getRange(row, 1, 1, 5).setValues(val); else sh.appendRow(val[0]);
+    return { ok: true };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/** Biografie inserite a mano: foglio BIOGRAFIE (AUTORE, BIOGRAFIA, FONTE, DATA). Biografia vuota = cancella. */
+function salvaBio_(req) {
+  const autore = String(req.autore || '').trim();
+  if (!autore) return { ok: false, error: 'Autore mancante' };
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    let sh = ss.getSheetByName(FOGLIO_BIO);
+    if (!sh) {
+      sh = ss.insertSheet(FOGLIO_BIO);
+      sh.getRange(1, 1, 1, 4).setValues([['AUTORE', 'BIOGRAFIA', 'FONTE', 'DATA']]).setFontWeight('bold');
+      sh.setFrozenRows(1);
+      sh.setColumnWidth(2, 600);
+    }
+    const n = sh.getLastRow();
+    const k = norm_(autore);
+    let row = 0;
+    if (n > 1) {
+      const v = sh.getRange(2, 1, n - 1, 1).getDisplayValues();
+      for (let i = 0; i < v.length; i++) if (norm_(v[i][0]) === k) { row = i + 2; break; }
+    }
+    const bio = String(req.bio || '').trim();
+    if (!bio) { if (row) sh.deleteRow(row); return { ok: true, deleted: !!row }; }
+    const val = [[autore, bio, String(req.fonte || '').trim(), Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm')]];
+    if (row) sh.getRange(row, 1, 1, 4).setValues(val); else sh.appendRow(val[0]);
     return { ok: true };
   } finally {
     lock.releaseLock();

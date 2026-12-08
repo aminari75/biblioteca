@@ -434,16 +434,39 @@ async function showBio(b,force){
   $('#plT').textContent=list.length>1?'Biografie degli autori':'Biografia: '+(list[0]?.name||'');
   $('#plB').innerHTML='<p><span class="spin"></span> Cerco su Wikipedia…</p>';
   if(!$('#dPlot').open)$('#dPlot').showModal();
-  const out=[];
+  const res=[];
   for(const au of list){
-    let r;
-    try{r=await getBio(au,years,force)}catch(e){
-      $('#plB').innerHTML=window.__DEMO?'<p>In questa anteprima la biografia non può essere scaricata. Nell\'app pubblicata qui comparirà il testo da Wikipedia con il link alla fonte.</p>':'<p>Ricerca non riuscita. Controlla la connessione e riprova.</p>';return}
-    out.push(`${list.length>1?`<h3 style="font:600 19px Literata,Georgia,serif;margin:18px 0 6px">${esc(au.name)}</h3>`:''}`+(r.none?'<p>Biografia non trovata su Wikipedia.</p>':
-      `<div class="plot">${esc(r.t)}</div><p class="src">Da <a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.src)}: ${esc(r.title)}</a>. Se non è la persona giusta, cerca di nuovo.</p>`));
+    const k=norm(au.raw);
+    if(bios[k]?.manual){res.push([au,bios[k]]);continue}
+    try{res.push([au,await getBio(au,years,force)])}catch(e){res.push([au,{err:true}])}
   }
-  $('#plB').innerHTML=out.join('')+`<p class="src">Testi presi solo da Wikipedia, mai scritti dall'app.</p><div class="row"><button class="sec" type="button" id="again">Cerca di nuovo</button></div>`;
+  drawBio(b,res);
+}
+function drawBio(b,res){
+  const many=res.length>1;
+  $('#plB').innerHTML=res.map(([au,r],i)=>`<section style="margin-bottom:18px">${many?`<h3 style="font:600 19px Literata,Georgia,serif;margin:12px 0 6px">${esc(au.name)}</h3>`:''}`+
+    (r.err?(window.__DEMO?'<p>In questa anteprima la biografia non può essere scaricata. Nell\'app pubblicata qui comparirà il testo da Wikipedia con il link alla fonte.</p>':'<p>Ricerca non riuscita: connessione assente o limite delle fonti. Riprova più tardi.</p>')+`<div class="row"><button class="primary" type="button" data-bman="${i}">Scrivi o incolla la biografia</button></div>`
+    :r.none?`<p>Biografia non trovata su Wikipedia.</p><div class="row"><button class="primary" type="button" data-bman="${i}">Scrivi o incolla la biografia</button></div>`
+    :r.manual?`<div class="plot">${esc(r.t)}</div><p class="src">Biografia inserita da te${r.note?' · fonte: '+esc(r.note):''} · ${new Date(r.ts).toLocaleDateString('it-IT')}</p><div class="row"><button class="primary" type="button" data-bman="${i}">Modifica</button><button class="sec" type="button" data-bdel="${i}">Elimina</button></div>`
+    :`<div class="plot">${esc(r.t)}</div><p class="src">Da <a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.src)}: ${esc(r.title)}</a>. Se non è la persona giusta, cerca di nuovo o sostituiscila.</p><div class="row"><button class="sec" type="button" data-bman="${i}">Sostituisci a mano</button></div>`)+'</section>').join('')
+    +`<p class="src">Testi da Wikipedia o inseriti da te, mai scritti dall'app.</p><div class="row"><button class="sec" type="button" id="again">Cerca di nuovo su Wikipedia</button></div>`;
   $('#again').onclick=()=>showBio(b,true);
+  $('#plB').querySelectorAll('[data-bman]').forEach(x=>x.onclick=()=>editBio(b,res,+x.dataset.bman));
+  $('#plB').querySelectorAll('[data-bdel]').forEach(x=>x.onclick=()=>{const au=res[+x.dataset.bdel][0];const k=norm(au.raw);bios[k]={none:true,ts:0,delPending:true,raw:au.raw};save('bios',k,bios);res[+x.dataset.bdel][1]=bios[k];drawBio(b,res);pushBio(au.raw,null);drawBulk()});
+}
+function editBio(b,res,i){
+  const au=res[i][0];const k=norm(au.raw);const cur=bios[k]?.manual?bios[k]:null;
+  $('#plT').textContent='Biografia: '+au.name;
+  $('#plB').innerHTML=`<form id="fBio">
+    <div class="f"><label for="bi_t">Biografia di ${esc(au.name)}</label><textarea id="bi_t" required rows="10" style="min-height:220px;padding:10px 12px;line-height:1.5">${esc(cur?.t||'')}</textarea></div>
+    <div class="f"><label for="bi_n">Fonte (facoltativa)</label><input id="bi_n" value="${esc(cur?.note||'')}" placeholder="es. Treccani, sito dell'editore, risvolto di copertina"></div>
+    <div class="row"><button class="primary" type="submit">Salva biografia</button><button class="sec" type="button" id="biX">Annulla</button></div>
+    <p class="src">La biografia viene salvata nel foglio BIOGRAFIE e arriva anche sugli altri dispositivi. Vale per tutti i libri di questo autore.</p></form>`;
+  $('#bi_t').focus();
+  $('#biX').onclick=()=>{$('#plT').textContent=res.length>1?'Biografie degli autori':'Biografia: '+au.name;drawBio(b,res)};
+  $('#fBio').onsubmit=ev=>{ev.preventDefault();const t=$('#bi_t').value.trim();if(!t)return;
+    bios[k]={t,manual:true,pending:true,raw:au.raw,note:$('#bi_n').value.trim(),src:'Inserita a mano',ts:Date.now()};
+    save('bios',k,bios);res[i][1]=bios[k];$('#biX').click();drawBulk();pushBio(au.raw,bios[k])};
 }
 
 /* ---------- scaricamento di massa con contatori ---------- */
@@ -456,7 +479,7 @@ function authorItems(){
 function counts(){
   const P={tot:0,ok:0,no:0},B={tot:0,ok:0,no:0};
   P.man=0;for(const b of (data?.books||[])){P.tot++;const c=plots[key(b)];if(c&&!c.none){P.ok++;if(c.manual)P.man++}else if(c)P.no++}
-  for(const [k] of authorItems()){B.tot++;const c=bios[k];if(c&&!c.none)B.ok++;else if(c)B.no++}
+  B.man=0;for(const [k] of authorItems()){B.tot++;const c=bios[k];if(c&&!c.none){B.ok++;if(c.manual)B.man++}else if(c)B.no++}
   return {P,B};
 }
 let bulk=null;
@@ -509,7 +532,36 @@ async function pushManual(b,p){
     return false;
   }
 }
+async function pushBio(raw,r){
+  if(!cfg.url||window.__DEMO)return false;
+  const k=norm(raw);
+  try{
+    await call({action:'setBio',autore:raw,bio:r?r.t:'',fonte:r?r.note||'':''});
+    const c=bios[k];if(c){delete c.pending;delete c.delPending;save('bios',k,bios)}
+    return true;
+  }catch(e){
+    const m=/sconosciuta/i.test(e.message)?'Salvata solo su questo dispositivo: aggiorna lo script nel foglio per sincronizzarla.':'Salvata su questo dispositivo, la invio al foglio alla prossima sincronizzazione.';
+    const s=$('#plB .src');if(s&&$('#dPlot').open)s.textContent+=' · '+m;
+    return false;
+  }
+}
+async function syncBios(j){
+  for(const [k,c] of Object.entries(bios)){
+    if(c&&(c.pending||c.delPending)&&c.raw)await pushBio(c.raw,c.pending?c:null);
+  }
+  if(!Array.isArray(j.manualBio))return;
+  const seen=new Set();
+  for(const r of j.manualBio){
+    const k=norm(r[0]);seen.add(k);
+    const c=bios[k];if(c&&c.pending)continue;
+    if(!c||!c.manual||c.t!==r[1]||(c.note||'')!==r[2]){bios[k]={t:r[1],manual:true,raw:r[0],note:r[2],src:'Inserita a mano',ts:Date.parse(r[3].replace(' ','T'))||Date.now()};save('bios',k,bios)}
+  }
+  for(const [k,c] of Object.entries(bios)){
+    if(c&&c.manual&&!c.pending&&!seen.has(k)){bios[k]={none:true,ts:0};save('bios',k,bios)}
+  }
+}
 async function syncManual(j){
+  await syncBios(j);
   // 1) invio le modifiche fatte senza connessione
   const byKey=new Map(j.books.map(b=>[key(b),b]));
   for(const [k,c] of Object.entries(plots)){
