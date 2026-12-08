@@ -8,7 +8,8 @@ const PIN = 'CAMBIAMI';          // scegli un PIN tuo (lettere e numeri)
 const FOGLIO_GLOBALE = 'GLOBALE';
 const COLONNE = 9;               // AUTORE ... FORMATO
 const FOGLIO_TRAME = 'TRAME';    // trame inserite a mano dall'app (creato in automatico)
-const FOGLIO_BIO = 'BIOGRAFIE';  // biografie inserite a mano dall'app (creato in automatico)
+const FOGLIO_BIO = 'BIO_AUTORI'; // biografie degli autori (creato in automatico; NON il macrogenere Biografie)
+const SERVIZIO_ = [FOGLIO_GLOBALE, FOGLIO_TRAME, FOGLIO_BIO].map(x => x.toUpperCase());
 
 function doPost(e) {
   try {
@@ -52,7 +53,7 @@ function lista_() {
   const sheets = [];
   ss.getSheets().forEach(sh => {
     const name = sh.getName();
-    if (name === FOGLIO_GLOBALE || name === FOGLIO_TRAME || name === FOGLIO_BIO) return;
+    if (SERVIZIO_.indexOf(name.toUpperCase()) >= 0) return;
     sheets.push(name);
     const n = sh.getLastRow();
     if (n < 2) return;
@@ -215,6 +216,7 @@ function righe_(sh, n) {
 }
 
 function testi_(since) {
+  migraBio_();
   const out = { ok: true, now: Date.now() };
   ['plot', 'bio'].forEach(kind => {
     const sp = SPEC_[kind];
@@ -230,6 +232,7 @@ function salvaTesti_(req) {
   const lock = LockService.getScriptLock();
   lock.waitLock(30000);
   try {
+    migraBio_(true);
     const res = { ok: true, saved: 0, skipped: 0 };
     ['plot', 'bio'].forEach(kind => {
       const items = req[kind] || [];
@@ -261,5 +264,40 @@ function salvaTesti_(req) {
     return res;
   } finally {
     lock.releaseLock();
+  }
+}
+
+/** Una sola volta: la versione precedente scriveva le biografie per errore nel foglio macrogenere
+ * "Biografie" (stesso nome). Sposto in BIO_AUTORI solo le righe scritte dallo script
+ * (colonna D = AUTO/NONE/MANUALE/CANCELLATA) e ne svuoto le celle A:G, senza toccare le formule. */
+function migraBio_(locked) {
+  const props = PropertiesService.getScriptProperties();
+  if (props.getProperty('bioMigrata') === '1') return;
+  const lock = locked ? null : LockService.getScriptLock();
+  if (lock) lock.waitLock(30000);
+  try {
+    if (props.getProperty('bioMigrata') === '1') return;
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const vecchio = ss.getSheets().filter(s => s.getName().toUpperCase() === 'BIOGRAFIE')[0];
+    if (vecchio && vecchio.getLastRow() > 0) {
+      const last = vecchio.getLastRow();
+      const v = vecchio.getRange(1, 1, last, 7).getValues();
+      const tipi = ['AUTO', 'NONE', 'MANUALE', 'CANCELLATA'];
+      const sposta = [], svuota = [];
+      v.forEach((r, i) => {
+        if (tipi.indexOf(String(r[3])) >= 0 && /^\d{12,}$/.test(String(r[6]).replace(/\.0$/, ''))) {
+          svuota.push(i + 1);
+          if (String(r[0]).trim()) sposta.push(r);
+        }
+      });
+      if (sposta.length) {
+        const sh = foglio_('bio');
+        sh.getRange(sh.getLastRow() + 1, 1, sposta.length, 7).setValues(sposta);
+      }
+      svuota.forEach(n => vecchio.getRange(n, 1, 1, 7).clearContent());
+    }
+    props.setProperty('bioMigrata', '1');
+  } finally {
+    if (lock) lock.releaseLock();
   }
 }
