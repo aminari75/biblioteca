@@ -1,0 +1,26 @@
+# La mia biblioteca: installazione
+
+## 1. Script nel foglio (una volta sola, 3 minuti)
+1. Apri il Google Sheet "Libri" > menu **Estensioni > Apps Script**.
+2. Cancella il contenuto di `Codice.gs` e incolla tutto il file `Code.gs`.
+3. Alla riga `const PIN = 'CAMBIAMI';` metti un PIN tuo (es. `const PIN = 'Libri2026x';`). Salva.
+4. **Esegui il deployment > Nuovo deployment** > tipo **App web**.
+   - Esegui come: **Me**
+   - Chi ha accesso: **Chiunque** (serve perché l'app possa chiamarlo; senza PIN non risponde con i dati)
+5. Autorizza l'accesso al tuo account quando richiesto (avviso "app non verificata": Avanzate > Vai al progetto).
+6. Copia l'**URL dell'app web** (finisce con `/exec`).
+
+## 2. App
+1. Apri il link dell'app, tocca **Impostazioni**, incolla URL e PIN, salva.
+2. Installa:
+   - **Windows (Chrome/Edge)**: icona "Installa" nella barra indirizzi.
+   - **Android (Chrome)**: menu ⋮ > **Aggiungi a schermata Home / Installa app**.
+3. Ripeti il punto 1 su ogni dispositivo (URL e PIN restano salvati lì).
+
+## Come funziona
+- A ogni apertura (e quando torni sull'app dopo 10 minuti) legge il foglio: i libri nuovi compaiono con l'etichetta "nuovo" e la trama viene cercata subito.
+- **Biografia autore**: Wikipedia IT (poi EN), verificata con gli anni di nascita/morte del foglio. Se non trova la persona giusta lo dice.
+- **Trama**: Google Books (italiano), poi Wikipedia IT, poi Open Library, poi Google Books in altre lingue. Nella scheda ci sono anche i link di ricerca su Amazon, Feltrinelli, IBS, Mondadori Store, Goodreads, Anobii. Fonte sempre indicata. Se non trova nulla lo dice: nessun testo inventato.
+- **Aggiungi libro**: scrive solo in GLOBALE, nella riga giusta in ordine alfabetico (autore, poi titolo). Avvisa se il libro c'è già.
+- Privacy: il codice dell'app è pubblico, i dati no. I libri passano solo dal tuo script protetto da PIN e restano in cache sul dispositivo.
+- Se modifichi lo script: Esegui il deployment > Gestisci deployment > modifica > Nuova versione (l'URL resta uguale).
