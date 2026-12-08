@@ -20,7 +20,7 @@
    LAYOUT: testata piena, ricerca grande, macrogeneri a scorrimento, elenco a una colonna fino a 900px. */
 :root{color-scheme:light dark;
 --bg:light-dark(#ffffff,#16120f);--ink:light-dark(#1a1613,#efe9e2);--mut:light-dark(#6b625a,#a99f95);
---line:light-dark(#e6e0d9,#2f2823);--card:light-dark(#fff,#1e1915);--bind:#6e1a26;--bind2:light-dark(#6e1a26,#c25a68);
+--line:light-dark(#e6e0d9,#2f2823);--card:light-dark(#fff,#1e1915);--bind:#6e1a26;--bindL:#c25a68;--bind2:light-dark(var(--bind),var(--bindL));
 --brass:light-dark(#8a6416,#d6a64a);--chip:light-dark(#f4efe9,#2a231e);--shadow:light-dark(0 1px 2px #0000000d,0 1px 2px #0006)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
@@ -36,7 +36,7 @@ h1{font:600 clamp(26px,5vw,38px)/1.05 Literata,Georgia,serif;margin:0;flex:1}
 .status{max-width:1000px;margin:6px auto 0;font-size:14px;color:#f1d9cf}
 .search{max-width:1000px;margin:16px auto 0;position:relative}
 .search input{width:100%;min-height:52px;border-radius:12px;border:0;padding:0 16px 0 46px;font-size:17px;background:#fff;color:#1a1613}
-.search svg{position:absolute;left:15px;top:15px;color:#6e1a26}
+.search svg{position:absolute;left:15px;top:15px;color:var(--bind)}
 main{max-width:1000px;margin:0 auto;padding:0 max(4vw,16px) 60px}
 .chips{display:flex;gap:8px;overflow-x:auto;padding:16px 0 10px;scrollbar-width:thin}
 .chip{flex:none;border:1px solid var(--line);background:var(--chip);border-radius:999px;min-height:40px;padding:0 14px;font-size:14px;white-space:nowrap}
@@ -78,9 +78,15 @@ form input,form select,form textarea{min-height:44px;border-radius:8px;border:1p
 .spin{display:inline-block;width:16px;height:16px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:r .8s linear infinite;vertical-align:-3px}
 @keyframes r{to{transform:rotate(1turn)}}
 @media (prefers-reduced-motion:reduce){.spin{animation:none}}
+.pals{display:flex;flex-wrap:wrap;gap:10px;margin:6px 0 16px}.pal{display:flex;align-items:center;gap:8px;min-height:44px;padding:0 12px 0 6px;border-radius:999px;border:2px solid var(--line);background:var(--card);font-size:14px}.pal i{width:30px;height:30px;border-radius:50%;display:block}.pal[aria-pressed=true]{border-color:var(--ink)}
 .steps{padding-left:1.2em}.steps li{margin-bottom:6px}
 @media(max-width:600px){.top h1{flex:1 1 100%}.hbtn{flex:1;padding:0 6px;font-size:14px}.tools .count{flex:1 1 100%}dl{grid-template-columns:7em minmax(0,1fr)}.g2{grid-template-columns:1fr}.ti{font-size:17px}}
 </style>
+<script>
+window.PALS=[['bordeaux','Bordeaux','#6e1a26','#c25a68'],['verde','Verde bottiglia','#1f4d3a','#5fae8a'],['blu','Blu notte','#1d3557','#6c9bd2'],['petrolio','Petrolio','#0f4c5c','#4fb3c4'],['prugna','Prugna','#4a2545','#b07aa8'],['terracotta','Terracotta','#8a3b1e','#e08a62'],['grafite','Grafite','#2f3337','#9aa3ab']];
+window.applyPal=id=>{const p=PALS.find(x=>x[0]===id)||PALS[0];const s=document.documentElement.style;s.setProperty('--bind',p[2]);s.setProperty('--bindL',p[3]);const m=document.querySelector('meta[name=theme-color]');if(m)m.content=p[2];return p[0]};
+try{applyPal(localStorage.getItem('bib.pal')||'bordeaux')}catch(e){}
+</script>
 </head>
 <body>
 <header>
@@ -128,7 +134,10 @@ form input,form select,form textarea{min-height:44px;border-radius:8px;border:1p
 </form>
 <datalist id="dlAut"></datalist><datalist id="dlGen"></datalist><datalist id="dlEd"></datalist>
 </div></dialog>
-<dialog id="dSet"><div class="dh"><h2>Collegamento al foglio</h2><button class="x" type="button" data-close aria-label="Chiudi">×</button></div><div class="db">
+<dialog id="dSet"><div class="dh"><h2>Impostazioni</h2><button class="x" type="button" data-close aria-label="Chiudi">×</button></div><div class="db">
+<h3 style="font:600 18px Literata,Georgia,serif;margin:4px 0">Colore</h3>
+<div class="pals" id="pals"></div>
+<h3 style="font:600 18px Literata,Georgia,serif;margin:4px 0">Collegamento al foglio</h3>
 <p>L'app legge e scrive il tuo Google Sheet tramite il tuo script Google. Incolla qui l'indirizzo dell'app web (finisce con <code>/exec</code>) e il PIN che hai scelto nello script.</p>
 <form id="fSet">
   <div class="f"><label for="s_url">Indirizzo script</label><input id="s_url" type="url" required placeholder="https://script.google.com/macros/s/…/exec"></div>
@@ -419,7 +428,12 @@ $('#fAdd').addEventListener('submit',async e=>{
 });
 
 /* ---------- impostazioni ---------- */
-function openSet(){$('#s_url').value=cfg.url||'';$('#s_pin').value=cfg.pin||'';$('#setMsg').textContent='';if(!$('#dSet').open)$('#dSet').showModal()}
+function drawPals(){
+  let cur='bordeaux';try{cur=localStorage.getItem('bib.pal')||'bordeaux'}catch(e){}
+  $('#pals').innerHTML=PALS.map(p=>`<button type="button" class="pal" data-p="${p[0]}" aria-pressed="${p[0]===cur}"><i style="background:${p[2]}"></i>${p[1]}</button>`).join('');
+}
+$('#pals').addEventListener('click',e=>{const b=e.target.closest('.pal');if(!b)return;applyPal(b.dataset.p);try{localStorage.setItem('bib.pal',b.dataset.p)}catch(e){}drawPals()});
+function openSet(){drawPals();$('#s_url').value=cfg.url||'';$('#s_pin').value=cfg.pin||'';$('#setMsg').textContent='';if(!$('#dSet').open)$('#dSet').showModal()}
 $('#fSet').addEventListener('submit',async e=>{
   e.preventDefault();
   cfg={url:$('#s_url').value.trim(),pin:$('#s_pin').value.trim()};
