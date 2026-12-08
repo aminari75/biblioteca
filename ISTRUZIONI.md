@@ -22,5 +22,6 @@
 - **Biografia autore**: Wikipedia IT (poi EN), verificata con gli anni di nascita/morte del foglio. Se non trova la persona giusta lo dice.
 - **Trama**: Google Books (italiano), poi Wikipedia IT, poi Open Library, poi Google Books in altre lingue. Nella scheda ci sono anche i link di ricerca su Amazon, Feltrinelli, IBS, Mondadori Store, Goodreads, Anobii. Fonte sempre indicata. Se non trova nulla lo dice: nessun testo inventato.
 - **Aggiungi libro**: scrive solo in GLOBALE, nella riga giusta in ordine alfabetico (autore, poi titolo). Avvisa se il libro c'è già.
+- **Trama scritta a mano**: se non viene trovata (o è sbagliata) puoi incollarla tu dal pulsante nella finestra Trama. Viene salvata nel foglio **TRAME** (creato in automatico, GLOBALE non viene toccato) e arriva su tutti i dispositivi.
 - Privacy: il codice dell'app è pubblico, i dati no. I libri passano solo dal tuo script protetto da PIN e restano in cache sul dispositivo.
 - Se modifichi lo script: Esegui il deployment > Gestisci deployment > modifica > Nuova versione (l'URL resta uguale).

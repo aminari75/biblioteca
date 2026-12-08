@@ -7,6 +7,7 @@
 const PIN = 'CAMBIAMI';          // scegli un PIN tuo (lettere e numeri)
 const FOGLIO_GLOBALE = 'GLOBALE';
 const COLONNE = 9;               // AUTORE ... FORMATO
+const FOGLIO_TRAME = 'TRAME';    // trame inserite a mano dall'app (creato in automatico)
 
 function doPost(e) {
   try {
@@ -15,6 +16,7 @@ function doPost(e) {
     if (String(req.pin || '') !== PIN) return out_({ ok: false, error: 'PIN errato' });
     if (req.action === 'list') return out_(lista_());
     if (req.action === 'add') return out_(aggiungi_(req.book || {}, !!req.force));
+    if (req.action === 'setPlot') return out_(salvaTrama_(req));
     return out_({ ok: false, error: 'Azione sconosciuta' });
   } catch (err) {
     return out_({ ok: false, error: String(err) });
@@ -46,7 +48,7 @@ function lista_() {
   const sheets = [];
   ss.getSheets().forEach(sh => {
     const name = sh.getName();
-    if (name === FOGLIO_GLOBALE) return;
+    if (name === FOGLIO_GLOBALE || name === FOGLIO_TRAME) return;
     sheets.push(name);
     const n = sh.getLastRow();
     if (n < 2) return;
@@ -56,7 +58,9 @@ function lista_() {
       if (i !== undefined && macro[i].indexOf(name) < 0) macro[i].push(name);
     });
   });
-  return { ok: true, sheets: sheets, books: books.map((b, i) => b.concat([macro[i].join('|')])), ts: new Date().toISOString() };
+  const tr = ss.getSheetByName(FOGLIO_TRAME);
+  const manual = tr && tr.getLastRow() > 1 ? tr.getRange(2, 1, tr.getLastRow() - 1, 5).getDisplayValues().filter(r => r[2].trim() !== '') : [];
+  return { ok: true, sheets: sheets, books: books.map((b, i) => b.concat([macro[i].join('|')])), manual: manual, ts: new Date().toISOString() };
 }
 
 function aggiungi_(b, force) {
@@ -106,6 +110,38 @@ function aggiungi_(b, force) {
     }
     SpreadsheetApp.flush();
     return { ok: true, row: pos };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/** Trame inserite a mano: foglio TRAME (AUTORE, TITOLO, TRAMA, FONTE, DATA). Trama vuota = cancella. */
+function salvaTrama_(req) {
+  const autore = String(req.autore || '').trim(), titolo = String(req.titolo || '').trim();
+  if (!autore || !titolo) return { ok: false, error: 'Autore e titolo mancanti' };
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    let sh = ss.getSheetByName(FOGLIO_TRAME);
+    if (!sh) {
+      sh = ss.insertSheet(FOGLIO_TRAME);
+      sh.getRange(1, 1, 1, 5).setValues([['AUTORE', 'TITOLO', 'TRAMA', 'FONTE', 'DATA']]).setFontWeight('bold');
+      sh.setFrozenRows(1);
+      sh.setColumnWidth(3, 600);
+    }
+    const n = sh.getLastRow();
+    const k = norm_(autore) + '|' + norm_(titolo);
+    let row = 0;
+    if (n > 1) {
+      const v = sh.getRange(2, 1, n - 1, 2).getDisplayValues();
+      for (let i = 0; i < v.length; i++) if (norm_(v[i][0]) + '|' + norm_(v[i][1]) === k) { row = i + 2; break; }
+    }
+    const trama = String(req.trama || '').trim();
+    if (!trama) { if (row) sh.deleteRow(row); return { ok: true, deleted: !!row }; }
+    const val = [[autore, titolo, trama, String(req.fonte || '').trim(), Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm')]];
+    if (row) sh.getRange(row, 1, 1, 5).setValues(val); else sh.appendRow(val[0]);
+    return { ok: true };
   } finally {
     lock.releaseLock();
   }

@@ -196,6 +196,7 @@ async function sync(){
     const now=Date.now();const added=[];
     for(const b of j.books){const k=key(b);if(!firstSeen[k]){firstSeen[k]=before?now:0;if(before&&!before.has(k))added.push(b)}}
     data={sheets:j.sheets,books:j.books,ts:j.ts};
+    await syncManual(j);
     LS.set('bib.data',data);LS.set('bib.seen',firstSeen);
     setStatus(`${j.books.length.toLocaleString('it-IT')} libri · aggiornato ${new Date().toLocaleTimeString('it-IT',{hour:'2-digit',minute:'2-digit'})}`+(added.length?` · <b>${added.length} nuov${added.length>1?'i':'o'}</b>, cerco le trame…`:''));
     build();
@@ -346,19 +347,50 @@ async function getPlot(b,force){
 }
 async function showPlot(b,force){
   $('#plT').textContent=b[2];
+  const k=key(b);
+  if(!force&&plots[k]?.manual)return drawPlot(b,plots[k]);
   $('#plB').innerHTML='<p><span class="spin"></span> Cerco la trama su Google Books, Wikipedia e Open Library…</p>';
   if(!$('#dPlot').open)$('#dPlot').showModal();
   let p;
-  try{p=await getPlot(b,force)}catch(e){$('#plB').innerHTML=window.__DEMO?'<p>In questa anteprima la trama non può essere scaricata (la pagina di prova non può collegarsi a Google Books e Wikipedia). Nell\'app pubblicata qui comparirà il testo con la fonte.</p>':'<p>Ricerca non riuscita: connessione assente o limite giornaliero delle fonti raggiunto. Riprova più tardi.</p>';return}
+  try{p=await getPlot(b,force)}catch(e){
+    $('#plB').innerHTML=(window.__DEMO?'<p>In questa anteprima la trama non può essere scaricata (la pagina di prova non può collegarsi a Google Books e Wikipedia). Nell\'app pubblicata qui comparirà il testo con la fonte.</p>':'<p>Ricerca non riuscita: connessione assente o limite giornaliero delle fonti raggiunto. Riprova più tardi.</p>')
+      +shopLinks(b)+'<div class="row"><button class="primary" type="button" id="man">Scrivi o incolla la trama</button></div>';
+    $('#man').onclick=()=>editPlot(b);return}
+  drawPlot(b,p);
+}
+function drawPlot(b,p){
+  if(!$('#dPlot').open)$('#dPlot').showModal();
+  $('#plT').textContent=b[2];
   if(p.none){
-    $('#plB').innerHTML=`<p>Trama non trovata su Google Books, Wikipedia e Open Library. Puoi provare dai link dei negozi nella scheda del libro.</p><p class="src">Nessun testo viene inventato: se una fonte non c'è, la scheda resta vuota.</p><div class="row"><button class="sec" type="button" id="again">Cerca di nuovo</button></div>`;
+    $('#plB').innerHTML=`<p>Trama non trovata su Google Books, Wikipedia e Open Library.</p><p>Puoi cercarla in un negozio e incollarla qui:</p>${shopLinks(b)}
+    <div class="row" style="margin-top:12px"><button class="primary" type="button" id="man">Scrivi o incolla la trama</button><button class="sec" type="button" id="again">Cerca di nuovo</button></div>`;
+  }else if(p.manual){
+    $('#plB').innerHTML=`<div class="plot">${esc(p.t)}</div>
+    <p class="src">Trama inserita da te${p.note?' · fonte: '+esc(p.note):''} · ${new Date(p.ts).toLocaleDateString('it-IT')}</p>
+    <div class="row"><button class="primary" type="button" id="man">Modifica</button><button class="sec" type="button" id="del">Elimina</button></div>`;
+    $('#del').onclick=()=>{const k=key(b);plots[k]={none:true,ts:0,delPending:true,a:b[0],ti:b[2]};save('plots',k,plots);drawPlot(b,plots[k]);pushManual(b,null)};
   }else{
     const lang=p.lang&&p.lang!=='it'?` · lingua: ${esc(p.lang)}`:'';
     $('#plB').innerHTML=`<div class="plot">${esc(p.t)}</div>
-    <p class="src">${esc(p.kind)} da ${p.url?`<a href="${esc(p.url)}" target="_blank" rel="noopener">${esc(p.src)}</a>`:esc(p.src)}${p.ed?` (${esc(p.ed)})`:''}${lang}. Se non corrisponde al tuo libro, ricerca di nuovo.</p>
-    <div class="row"><button class="sec" type="button" id="again">Cerca di nuovo</button></div>`;
+    <p class="src">${esc(p.kind)} da ${p.url?`<a href="${esc(p.url)}" target="_blank" rel="noopener">${esc(p.src)}</a>`:esc(p.src)}${p.ed?` (${esc(p.ed)})`:''}${lang}. Se non corrisponde al tuo libro, cerca di nuovo o sostituiscila.</p>
+    <div class="row"><button class="sec" type="button" id="again">Cerca di nuovo</button><button class="sec" type="button" id="man">Sostituisci a mano</button></div>`;
   }
-  $('#again').onclick=()=>showPlot(b,true);
+  const a=$('#again');if(a)a.onclick=()=>showPlot(b,true);
+  $('#man').onclick=()=>editPlot(b);
+}
+function editPlot(b){
+  const k=key(b);const cur=plots[k]?.manual?plots[k]:null;
+  $('#plB').innerHTML=`<form id="fMan">
+    <div class="f"><label for="m_t">Trama</label><textarea id="m_t" required rows="10" style="min-height:220px;padding:10px 12px;line-height:1.5">${esc(cur?.t||'')}</textarea></div>
+    <div class="f"><label for="m_n">Fonte (facoltativa)</label><input id="m_n" list="dlSrc" value="${esc(cur?.note||'')}" placeholder="es. Feltrinelli, Amazon, quarta di copertina"></div>
+    <datalist id="dlSrc"><option value="Amazon"><option value="Feltrinelli"><option value="IBS"><option value="Mondadori Store"><option value="Goodreads"><option value="Anobii"><option value="Quarta di copertina"></datalist>
+    <div class="row"><button class="primary" type="submit">Salva trama</button><button class="sec" type="button" id="manX">Annulla</button></div>
+    <p class="src">La trama viene salvata nel foglio TRAME e arriva anche sugli altri dispositivi.</p></form>${shopLinks(b)}`;
+  $('#m_t').focus();
+  $('#manX').onclick=()=>plots[k]?drawPlot(b,plots[k]):showPlot(b);
+  $('#fMan').onsubmit=ev=>{ev.preventDefault();const t=$('#m_t').value.trim();if(!t)return;
+    plots[k]={t,manual:true,note:$('#m_n').value.trim(),src:'Inserita a mano',kind:'Trama',ts:Date.now()};
+    plots[k].pending=true;save('plots',k,plots);drawPlot(b,plots[k]);drawBulk();pushManual(b,plots[k])};
 }
 
 /* ---------- biografie autori: solo Wikipedia ---------- */
@@ -423,7 +455,7 @@ function authorItems(){
 }
 function counts(){
   const P={tot:0,ok:0,no:0},B={tot:0,ok:0,no:0};
-  for(const b of (data?.books||[])){P.tot++;const c=plots[key(b)];if(c&&!c.none)P.ok++;else if(c)P.no++}
+  P.man=0;for(const b of (data?.books||[])){P.tot++;const c=plots[key(b)];if(c&&!c.none){P.ok++;if(c.manual)P.man++}else if(c)P.no++}
   for(const [k] of authorItems()){B.tot++;const c=bios[k];if(c&&!c.none)B.ok++;else if(c)B.no++}
   return {P,B};
 }
@@ -432,7 +464,7 @@ function drawBulk(){
   if(!$('#bulk'))return;
   const {P,B}=counts();const f=n=>n.toLocaleString('it-IT');
   const row=(id,lab,c,word)=>{const done=c.ok+c.no;const pc=c.tot?Math.round(done/c.tot*100):0;const run=bulk&&bulk.kind===id;
-    return `<div style="margin:10px 0 16px"><b>${lab}</b>: ${f(c.ok)} trovate · ${f(c.no)} non trovate · ${f(c.tot-done)} da cercare (su ${f(c.tot)})
+    return `<div style="margin:10px 0 16px"><b>${lab}</b>: ${f(c.ok)} trovate${c.man?` (${f(c.man)} inserite da te)`:''} · ${f(c.no)} non trovate · ${f(c.tot-done)} da cercare (su ${f(c.tot)})
     <div style="height:8px;background:var(--chip);border-radius:4px;margin:8px 0;overflow:hidden"><div style="height:100%;width:${pc}%;background:var(--bind2)"></div></div>
     <div class="row">${run?`<button class="sec" type="button" data-stop>Ferma</button>`:`<button class="sec" type="button" data-bulk="${id}" ${bulk?'disabled':''}>${c.tot-done?'Scarica tutte le '+word:'Ricontrolla le non trovate'}</button>`}</div>
     ${run?`<p class="msg">${esc(bulk.msg||'')}</p>`:''}</div>`};
@@ -462,6 +494,41 @@ async function runBulk(kind,recheck){
   bulk=null;drawBulk();
 }
 $('#dSet').addEventListener('click',e=>{const b=e.target.closest('[data-bulk]');if(b){const {P,B}=counts();const c=b.dataset.bulk==='plot'?P:B;runBulk(b.dataset.bulk,c.tot-c.ok-c.no===0)}if(e.target.closest('[data-stop]')&&bulk){bulk.stop=true;bulk.msg='Mi fermo dopo questo libro…';drawBulk()}});
+/* ---------- sincronizzazione trame manuali col foglio TRAME ---------- */
+let manualMsg='';
+async function pushManual(b,p){
+  if(!cfg.url||window.__DEMO)return false;
+  const k=key(b);
+  try{
+    await call({action:'setPlot',autore:b[0],titolo:b[2],trama:p?p.t:'',fonte:p?p.note||'':''});
+    const c=plots[k];if(c){delete c.pending;delete c.delPending;save('plots',k,plots)}
+    return true;
+  }catch(e){
+    manualMsg=/sconosciuta/i.test(e.message)?'Trama salvata solo su questo dispositivo: aggiorna lo script nel foglio per sincronizzarla.':'Trama salvata su questo dispositivo, la invio al foglio alla prossima sincronizzazione.';
+    const s=$('#plB .src');if(s&&$('#dPlot').open)s.textContent+=' · '+manualMsg;
+    return false;
+  }
+}
+async function syncManual(j){
+  // 1) invio le modifiche fatte senza connessione
+  const byKey=new Map(j.books.map(b=>[key(b),b]));
+  for(const [k,c] of Object.entries(plots)){
+    if(!(c&&(c.pending||c.delPending)))continue;
+    const b=byKey.get(k)||(c.delPending?[c.a,'',c.ti]:null);if(!b)continue;
+    await pushManual(b,c.pending?c:null);
+  }
+  if(!Array.isArray(j.manual))return;        // script vecchio: niente sync
+  // 2) il foglio TRAME comanda
+  const seen=new Set();
+  for(const r of j.manual){
+    const k=norm(r[0])+'|'+norm(r[1]);seen.add(k);
+    const c=plots[k];if(c&&c.pending)continue;
+    if(!c||!c.manual||c.t!==r[2]||(c.note||'')!==r[3]){plots[k]={t:r[2],manual:true,note:r[3],src:'Inserita a mano',kind:'Trama',ts:Date.parse(r[4].replace(' ','T'))||Date.now()};save('plots',k,plots)}
+  }
+  for(const [k,c] of Object.entries(plots)){
+    if(c&&c.manual&&!c.pending&&!seen.has(k)){plots[k]={none:true,ts:0};save('plots',k,plots)}
+  }
+}
 async function prefetch(list){
   let done=0;
   for(const b of list.slice(0,40)){try{await getPlot(b)}catch(e){}done++;await new Promise(r=>setTimeout(r,800))}
@@ -521,15 +588,16 @@ $('#bSet').onclick=openSet;
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&data&&Date.now()-(window._ls||0)>10*60e3){window._ls=Date.now();sync()}});
 
 if(data){setStatus(`${data.books.length.toLocaleString('it-IT')} libri (dati salvati)`);build()}
-window._ls=Date.now();sync();
-if(DB.ok)(async()=>{try{
+window._ls=Date.now();
+(async()=>{if(DB.ok)try{
   const [p,b]=await Promise.all([DB.all('plots'),DB.all('bios')]);
   for(const [k,v] of Object.entries(plots))if(!p[k]){p[k]=v;DB.put('plots',k,v)}
   for(const [k,v] of Object.entries(bios))if(!b[k]){b[k]=v;DB.put('bios',k,v)}
   Object.assign(plots,p);Object.assign(bios,b);
   try{localStorage.removeItem('bib.plots');localStorage.removeItem('bib.bios')}catch(e){}
   drawBulk();
-}catch(e){DB.ok=false}})();
+}catch(e){DB.ok=false}
+sync();})();
 if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
 }
 </script>
