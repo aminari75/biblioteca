@@ -83,6 +83,11 @@ form input,form select,form textarea{min-height:44px;border-radius:8px;border:1p
 @keyframes r{to{transform:rotate(1turn)}}
 @media (prefers-reduced-motion:reduce){.spin{animation:none}}
 .pals{display:flex;flex-wrap:wrap;gap:10px;margin:6px 0 16px}.pal{display:flex;align-items:center;gap:8px;min-height:44px;padding:0 12px 0 6px;border-radius:999px;border:2px solid var(--line);background:var(--card);font-size:14px}.pal i{width:30px;height:30px;border-radius:50%;display:block}.pal[aria-pressed=true]{border-color:var(--ink)}
+.cats{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 4px}
+.lnk{border:1px solid var(--line);background:var(--chip);border-radius:8px;min-height:36px;padding:0 10px;font-size:14px}
+.lnk span{color:var(--bind2)}.lnk0{font-size:14px;color:var(--mut);padding:8px 4px}
+.li{display:block;width:100%;text-align:left;border:0;border-bottom:1px solid var(--line);background:none;padding:10px 2px;min-height:44px}
+.li:hover{background:var(--chip)}.li small{display:block;color:var(--mut);font-size:13px}
 .steps{padding-left:1.2em}.steps li{margin-bottom:6px}
 @media(max-width:600px){.top h1{flex:1 1 100%}.hbtn{flex:1;padding:0 6px;font-size:14px}.tools .count{flex:1 1 100%}dl{grid-template-columns:7em minmax(0,1fr)}.g2{grid-template-columns:1fr}.ti{font-size:17px}}
 </style>
@@ -119,6 +124,7 @@ try{applyPal(localStorage.getItem('bib.pal')||'bordeaux')}catch(e){}
 </main>
 
 <dialog id="dBook"><div class="dh"><h2 id="bkT"></h2><button class="x" type="button" data-close aria-label="Chiudi">×</button></div><div class="db" id="bkB"></div></dialog>
+<dialog id="dList"><div class="dh"><h2 id="liT"></h2><button class="x" type="button" data-close aria-label="Chiudi">×</button></div><div class="db" id="liB"></div></dialog>
 <dialog id="dPlot"><div class="dh"><h2 id="plT">Trama</h2><button class="x" type="button" data-close aria-label="Chiudi">×</button></div><div class="db" id="plB"></div></dialog>
 <dialog id="dAdd"><div class="dh"><h2>Aggiungi libro</h2><button class="x" type="button" data-close aria-label="Chiudi">×</button></div><div class="db">
 <form id="fAdd" autocomplete="off">
@@ -334,7 +340,7 @@ function overlap(want,got){const w=tokens(want);if(!w.length)return norm(want)==
 function strip(html){const d=new DOMParser().parseFromString(html,'text/html');return d.body.textContent.replace(/\[\d+\]/g,'').replace(/\n{3,}/g,'\n\n').trim()}
 const isCurated=a=>/a cura di/i.test(a);
 
-const APP_VERSION='2026.12.08-13';
+const APP_VERSION='2026.12.08-14';
 /* Stato delle fonti: ogni fonte che sbaglia va in pausa da sola, le altre continuano */
 const SRC={gb:{name:'Google Books',until:0,err:''},wp:{name:'Wikipedia',until:0,err:''},ol:{name:'Open Library',until:0,err:''}};
 let gbBlockedUntil=0; // compatibilità
@@ -574,7 +580,8 @@ function drawBulk(){
   if(!$('#bulk'))return;
   const {P,B}=counts();const f=n=>n.toLocaleString('it-IT');
   const row=(id,lab,c,word)=>{const done=c.ok+c.no+(c.retry||0);const pc=c.tot?Math.round(done/c.tot*100):0;const run=bulk&&bulk.kind===id;
-    return `<div style="margin:10px 0 16px"><b>${lab}</b>: ${f(c.ok)} trovate${c.man?` (${f(c.man)} inserite da te)`:''} · ${f(c.no)} non trovate${c.retry?` · ${f(c.retry)} da riprovare`:''} · ${f(c.tot-done)} da cercare (su ${f(c.tot)})${c.retry?`<br><span style="font-size:14px;color:var(--mut)">"Da riprovare": ${id==='plot'?'una fonte (di solito Google Books, per il limite giornaliero) non ha risposto':'Wikipedia non ha risposto'}. Riprovale più tardi o domani.</span>`:''}
+    const lk=(cat,n,l)=>n?`<button class="lnk" type="button" data-list="${id}:${cat}">${f(n)} ${l} <span aria-hidden="true">▸</span></button>`:`<span class="lnk0">0 ${l}</span>`;
+    return `<div style="margin:10px 0 16px"><b>${lab}</b> (su ${f(c.tot)}):<div class="cats">${lk('ok',c.ok,'trovate')}${c.man?lk('man',c.man,'inserite da te'):''}${lk('no',c.no,'non trovate')}${lk('retry',c.retry||0,'da riprovare')}${lk('todo',c.tot-done,'da cercare')}</div>${c.retry?`<br><span style="font-size:14px;color:var(--mut)">"Da riprovare": ${id==='plot'?'una fonte (di solito Google Books, per il limite giornaliero) non ha risposto':'Wikipedia non ha risposto'}. Riprovale più tardi o domani.</span>`:''}
     <div style="display:flex;align-items:center;gap:10px;margin:8px 0"><div style="flex:1;height:10px;background:var(--chip);border-radius:5px;overflow:hidden"><div style="height:100%;width:${pc}%;background:var(--bind2)"></div></div><b style="font-size:20px;min-width:3.2em;text-align:right">${pc}%</b></div>
     <div style="font-size:14px;color:var(--mut);margin-bottom:8px">${f(done)} cercate su ${f(c.tot)}${done?` · trovate il ${Math.round(c.ok/done*100)}% di quelle cercate`:''}</div>
     <div class="row">${run?`<button class="sec" type="button" data-stop>Ferma</button>`:
@@ -585,6 +592,24 @@ function drawBulk(){
   $('#bulk').innerHTML=row('plot','Trame',P,'trame')+row('bio','Biografie autori',B,'biografie')+`<p class="src" style="margin-top:0">Stato fonti<br>${srcStatus()}<br>Versione app ${APP_VERSION}</p>`;
   if(bulk&&data){const c=bulk.kind==='plot'?P:B;setStatus(`${f(data.books.length)} libri · scarico ${bulk.kind==='plot'?'trame':'biografie'}: ${c.tot?Math.round((c.ok+c.no+(c.retry||0))/c.tot*100):0}%`)}
 }
+/* elenco dei libri / autori di una categoria del report */
+function catOf(c){if(!c)return 'todo';if(!c.none)return 'ok';if(isRetry(c))return 'retry';return 'no'}
+const CATN={ok:'Trovate',man:'Inserite da te',no:'Non trovate',retry:'Da riprovare',todo:'Da cercare'};
+function showList(kind,cat){
+  let items;
+  if(kind==='plot'){
+    items=data.books.filter(b=>{const c=plots[key(b)];return cat==='man'?(c&&c.manual):catOf(c)===cat}).map(b=>({b,l1:b[2],l2:b[0]}));
+  }else{
+    const byAu=new Map();for(const b of data.books)for(const au of authors(b[0])){const k=norm(au.raw);if(!byAu.has(k))byAu.set(k,{au,books:[]});byAu.get(k).books.push(b)}
+    items=[...byAu.entries()].filter(([k])=>{const c=bios[k];return cat==='man'?(c&&c.manual):catOf(c)===cat}).map(([k,v])=>({b:v.books[0],l1:v.au.name,l2:v.books.length+(v.books.length===1?' libro: ':' libri, es. ')+v.books[0][2]}));
+  }
+  $('#liT').textContent=`${kind==='plot'?'Trame':'Biografie'}: ${CATN[cat].toLowerCase()} (${items.length.toLocaleString('it-IT')})`;
+  window._li=items;
+  $('#liB').innerHTML=(items.length?'':'<p>Nessun elemento.</p>')+`<p class="src" style="margin:0 0 6px;border:0;padding:0">Tocca un ${kind==='plot'?'libro per aprirne la scheda (da lì puoi anche scrivere la trama a mano)':'autore per aprirne la biografia (da lì puoi anche scriverla a mano)'}.</p>`+
+    items.map((x,i)=>`<button class="li" type="button" data-li="${i}" data-k="${kind}">${esc(x.l1)}<small>${esc(x.l2)}</small></button>`).join('');
+  if(!$('#dList').open)$('#dList').showModal();
+}
+$('#liB').addEventListener('click',e=>{const t=e.target.closest('.li');if(!t)return;const x=window._li[+t.dataset.li];if(t.dataset.k==='plot')openBook(x.b);else showBio(x.b)});
 async function runBulk(kind,mode){
   const recheck=mode==='retry'||mode==='recheck';
   if(bulk||!data)return;
@@ -613,7 +638,7 @@ async function runBulk(kind,mode){
   }
   bulk=null;drawBulk();flush();
 }
-$('#dSet').addEventListener('click',e=>{const b=e.target.closest('[data-bulk]');if(b)runBulk(b.dataset.bulk,b.dataset.mode);if(e.target.closest('[data-stop]')&&bulk){bulk.stop=true;bulk.msg='Mi fermo dopo questo libro…';drawBulk()}});
+$('#dSet').addEventListener('click',e=>{const l=e.target.closest('[data-list]');if(l){const [k,c]=l.dataset.list.split(':');showList(k,c);return}const b=e.target.closest('[data-bulk]');if(b)runBulk(b.dataset.bulk,b.dataset.mode);if(e.target.closest('[data-stop]')&&bulk){bulk.stop=true;bulk.msg='Mi fermo dopo questo libro…';drawBulk()}});
 /* ---------- sincronizzazione trame manuali col foglio TRAME ---------- */
 let manualMsg='';
 /* ---------- trame e biografie condivise tramite i fogli TRAME e BIOGRAFIE ---------- */
