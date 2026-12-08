@@ -487,10 +487,12 @@ function drawBulk(){
   const {P,B}=counts();const f=n=>n.toLocaleString('it-IT');
   const row=(id,lab,c,word)=>{const done=c.ok+c.no;const pc=c.tot?Math.round(done/c.tot*100):0;const run=bulk&&bulk.kind===id;
     return `<div style="margin:10px 0 16px"><b>${lab}</b>: ${f(c.ok)} trovate${c.man?` (${f(c.man)} inserite da te)`:''} · ${f(c.no)} non trovate · ${f(c.tot-done)} da cercare (su ${f(c.tot)})
-    <div style="height:8px;background:var(--chip);border-radius:4px;margin:8px 0;overflow:hidden"><div style="height:100%;width:${pc}%;background:var(--bind2)"></div></div>
+    <div style="display:flex;align-items:center;gap:10px;margin:8px 0"><div style="flex:1;height:10px;background:var(--chip);border-radius:5px;overflow:hidden"><div style="height:100%;width:${pc}%;background:var(--bind2)"></div></div><b style="font-size:20px;min-width:3.2em;text-align:right">${pc}%</b></div>
+    <div style="font-size:14px;color:var(--mut);margin-bottom:8px">${f(done)} cercate su ${f(c.tot)}${done?` · trovate il ${Math.round(c.ok/done*100)}% di quelle cercate`:''}</div>
     <div class="row">${run?`<button class="sec" type="button" data-stop>Ferma</button>`:`<button class="sec" type="button" data-bulk="${id}" ${bulk?'disabled':''}>${c.tot-done?'Scarica tutte le '+word:'Ricontrolla le non trovate'}</button>`}</div>
     ${run?`<p class="msg">${esc(bulk.msg||'')}</p>`:''}</div>`};
   $('#bulk').innerHTML=row('plot','Trame',P,'trame')+row('bio','Biografie autori',B,'biografie');
+  if(bulk&&data){const c=bulk.kind==='plot'?P:B;setStatus(`${f(data.books.length)} libri · scarico ${bulk.kind==='plot'?'trame':'biografie'}: ${c.tot?Math.round((c.ok+c.no)/c.tot*100):0}%`)}
 }
 async function runBulk(kind,recheck){
   if(bulk||!data)return;
