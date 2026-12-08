@@ -140,6 +140,10 @@ try{applyPal(localStorage.getItem('bib.pal')||'bordeaux')}catch(e){}
 <h3 style="font:600 18px Literata,Georgia,serif;margin:4px 0">Trame e biografie</h3>
 <p class="src" style="border:0;margin:0;padding:0">Lo scaricamento completo richiede tempo (circa 1 secondo a libro): tieni l'app aperta. Se lo interrompi, riparte da dove si era fermato.</p>
 <div id="bulk"></div>
+<h3 style="font:600 17px Literata,Georgia,serif;margin:6px 0">Importa trame da Calibre</h3>
+<p class="src" style="border:0;margin:0 0 8px;padding:0">In Calibre: seleziona tutti i libri (Ctrl+A) &gt; <b>Converti libri &gt; Crea un catalogo</b> &gt; formato <b>CSV</b> &gt; OK; poi salva il file dal libro "catalog" creato (tasto destro &gt; Salva su disco). Riempie solo le trame mancanti, mai quelle scritte da te.</p>
+<div class="row"><label class="sec" style="display:inline-flex;align-items:center;cursor:pointer">Scegli il file CSV di Calibre<input type="file" id="calFile" accept=".csv,text/csv" hidden></label></div>
+<p class="msg" id="calMsg"></p>
 <h3 style="font:600 18px Literata,Georgia,serif;margin:4px 0">Collegamento al foglio</h3>
 <p>L'app legge e scrive il tuo Google Sheet tramite il tuo script Google. Incolla qui l'indirizzo dell'app web (finisce con <code>/exec</code>) e il PIN che hai scelto nello script.</p>
 <form id="fSet">
@@ -566,6 +570,47 @@ async function syncManual(){
   LS.set('bib.tsince',j.now);
   drawBulk();
 }
+/* ---------- importazione dal catalogo CSV di Calibre ---------- */
+function parseCSV(s){
+  const rows=[];let row=[],f='',q=false;
+  for(let i=0;i<s.length;i++){const c=s[i];
+    if(q){if(c==='"'){if(s[i+1]==='"'){f+='"';i++}else q=false}else f+=c}
+    else if(c==='"')q=true;
+    else if(c===','){row.push(f);f=''}
+    else if(c==='\n'||c==='\r'){if(c==='\r'&&s[i+1]==='\n')i++;row.push(f);f='';if(row.length>1||row[0])rows.push(row);row=[]}
+    else f+=c}
+  if(f||row.length){row.push(f);rows.push(row)}
+  return rows;
+}
+function htmlText(x){const d=new DOMParser().parseFromString('<div>'+String(x||'').replace(/<\/(p|div|li|h\d)>|<br\s*\/?>/gi,'$&\n')+'</div>','text/html');return d.body.textContent.replace(/[ \t]+/g,' ').replace(/\n\s*\n\s*/g,'\n\n').trim()}
+async function importCalibre(file){
+  const msg=$('#calMsg');msg.className='msg';msg.innerHTML='<span class="spin"></span> Leggo il catalogo…';
+  if(!data){msg.textContent='Prima sincronizza il foglio.';return}
+  const rows=parseCSV((await file.text()).replace(/^﻿/,''));
+  const H=(rows.shift()||[]).map(x=>x.trim().toLowerCase());
+  const iT=H.indexOf('title'),iA=H.indexOf('authors'),iS=H.indexOf('author_sort'),iC=H.indexOf('comments');
+  if(iT<0||iC<0){msg.className='msg err';msg.textContent='Il file non sembra un catalogo CSV di Calibre (mancano le colonne title e comments).';return}
+  const byTitle=new Map();
+  for(const b of data.books){const t=norm(cleanTitle(b[2]));if(!byTitle.has(t))byTitle.set(t,[]);byTitle.get(t).push(b)}
+  let withText=0,matched=0,imported=0,kept=0;const miss=[];
+  for(const r of rows){
+    const txt=htmlText(r[iC]);if(txt.length<40)continue;withText++;
+    const title=r[iT]||'',auth=norm((r[iA]||'')+' '+(iS>=0?r[iS]:''));const aw=new Set(auth.split(' '));
+    let cands=byTitle.get(norm(cleanTitle(title)))||[];
+    if(!cands.length)cands=data.books.filter(b=>overlap(b[2],title)>=0.8&&overlap(title,b[2])>=0.8);
+    const b=cands.find(b=>isCurated(b[0])||aw.has(norm(surname(b[0])).split(' ').pop()));
+    if(!b){miss.push(title);continue}
+    matched++;
+    const k=key(b),c=plots[k];
+    if(c&&!c.none){kept++;continue}
+    plots[k]={t:txt,label:'Calibre (la tua libreria)',ts:Date.now()};save('plots',k,plots);enqPlot(b[0],b[2],plots[k],'AUTO');imported++;
+  }
+  flush();drawBulk();
+  msg.className='msg ok';
+  msg.innerHTML=`Libri Calibre con trama: ${withText.toLocaleString('it-IT')} · abbinati al foglio: ${matched.toLocaleString('it-IT')} · <b>trame importate: ${imported.toLocaleString('it-IT')}</b> · già presenti (lasciate com'erano): ${kept.toLocaleString('it-IT')} · non abbinati: ${miss.length.toLocaleString('it-IT')}`+
+   (miss.length?`<details style="margin-top:6px"><summary>Vedi i non abbinati</summary><p style="font-size:13px">${miss.slice(0,300).map(esc).join(' · ')}</p></details>`:'');
+}
+$('#calFile').addEventListener('change',e=>{const f=e.target.files[0];if(f)importCalibre(f).catch(err=>{$('#calMsg').className='msg err';$('#calMsg').textContent='Importazione non riuscita: '+err.message});e.target.value=''});
 async function prefetch(list){
   let done=0;
   for(const b of list.slice(0,40)){try{await getPlot(b)}catch(e){}done++;await new Promise(r=>setTimeout(r,800))}
