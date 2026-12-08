@@ -17,6 +17,7 @@ function doPost(e) {
     if (String(req.pin || '') !== PIN) return out_({ ok: false, error: 'PIN errato' });
     if (req.action === 'list') return out_(lista_());
     if (req.action === 'add') return out_(aggiungi_(req.book || {}, !!req.force));
+    if (req.action === 'update') return out_(aggiorna_(req));
     if (req.action === 'texts') return out_(testi_(Number(req.since) || 0));
     if (req.action === 'putTexts') return out_(salvaTesti_(req));
     return out_({ ok: false, error: 'Azione sconosciuta' });
@@ -63,53 +64,107 @@ function lista_() {
   return { ok: true, sheets: sheets, books: books.map((b, i) => b.concat([macro[i].join('|')])), ts: new Date().toISOString() };
 }
 
-function aggiungi_(b, force) {
-  const campi = ['autore', 'nascita', 'titolo', 'anno', 'genere', 'pagine', 'editore', 'annoPub', 'formato'];
-  const v = campi.map(c => String(b[c] == null ? '' : b[c]).trim());
-  if (!v[0] || !v[2]) return { ok: false, error: 'Autore e titolo sono obbligatori' };
+const CAMPI_ = ['autore', 'nascita', 'titolo', 'anno', 'genere', 'pagine', 'editore', 'annoPub', 'formato'];
+function riga_(b) {
+  const v = CAMPI_.map(c => String(b[c] == null ? '' : b[c]).trim());
   v[0] = v[0].toUpperCase(); v[2] = v[2].toUpperCase(); v[4] = v[4].toUpperCase(); v[8] = v[8].toUpperCase();
-  const riga = v.map((x, i) => ([3, 5, 7].indexOf(i) >= 0 && /^\d+$/.test(x)) ? Number(x) : x);
+  return v.map((x, i) => ([3, 5, 7].indexOf(i) >= 0 && /^\d+$/.test(x)) ? Number(x) : (/^[=+@]/.test(x) ? "'" + x : x));
+}
+function cmp_(a1, t1, a2, t2) {
+  const A = norm_(a1), B = norm_(a2);
+  if (A !== B) return A < B ? -1 : 1;
+  const T = norm_(t1), U = norm_(t2);
+  return T === U ? 0 : (T < U ? -1 : 1);
+}
+// Inserisce la riga in ordine alfabetico (autore, poi titolo), sempre "dentro" i dati,
+// così gli intervalli delle formule negli altri fogli (es. GLOBALE!A2:I2000) la includono.
+function inserisciOrdinato_(g, riga) {
+  const last = g.getLastRow();
+  const dati = last > 1 ? g.getRange(2, 1, last - 1, 3).getDisplayValues() : [];
+  let pos = last + 1;
+  for (let i = 0; i < dati.length; i++) {
+    if (cmp_(dati[i][0], dati[i][2], riga[0], riga[2]) > 0) { pos = i + 2; break; }
+  }
+  if (last < 2) {
+    g.getRange(2, 1, 1, COLONNE).setValues([riga]); pos = 2;
+  } else if (pos > last) {
+    g.insertRowBefore(last);
+    g.getRange(last + 1, 1, 1, COLONNE).copyTo(g.getRange(last, 1, 1, COLONNE));
+    g.getRange(last + 1, 1, 1, COLONNE).setValues([riga]);
+    pos = last + 1;
+  } else if (pos === 2) {
+    g.insertRowAfter(2);
+    g.getRange(2, 1, 1, COLONNE).copyTo(g.getRange(3, 1, 1, COLONNE));
+    g.getRange(2, 1, 1, COLONNE).setValues([riga]);
+  } else {
+    g.insertRowBefore(pos);
+    g.getRange(pos, 1, 1, COLONNE).setValues([riga]);
+  }
+  return pos;
+}
 
+function aggiungi_(b, force) {
+  const riga = riga_(b);
+  if (!riga[0] || !riga[2]) return { ok: false, error: 'Autore e titolo sono obbligatori' };
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
   try {
     const g = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(FOGLIO_GLOBALE);
     const last = g.getLastRow();
     const dati = last > 1 ? g.getRange(2, 1, last - 1, 3).getDisplayValues() : [];
-    const kNew = norm_(v[0]) + '|' + norm_(v[2]);
+    const kNew = norm_(riga[0]) + '|' + norm_(riga[2]);
     if (!force && dati.some(r => norm_(r[0]) + '|' + norm_(r[2]) === kNew)) {
       return { ok: false, duplicate: true, error: 'Questo libro è già nel foglio' };
     }
-    const cmp = (a1, t1, a2, t2) => {
-      const A = norm_(a1), B = norm_(a2);
-      if (A !== B) return A < B ? -1 : 1;
-      const T = norm_(t1), U = norm_(t2);
-      return T === U ? 0 : (T < U ? -1 : 1);
-    };
-    // prima riga esistente che va DOPO il nuovo libro
-    let pos = last + 1;
-    for (let i = 0; i < dati.length; i++) {
-      if (cmp(dati[i][0], dati[i][2], v[0], v[2]) > 0) { pos = i + 2; break; }
-    }
-    // Inserisco sempre una riga "interna" ai dati, così gli intervalli delle formule
-    // negli altri fogli (es. GLOBALE!A2:I2000) si allargano e includono il nuovo libro.
-    if (last < 2) {
-      g.getRange(2, 1, 1, COLONNE).setValues([riga]); pos = 2;
-    } else if (pos > last) {
-      g.insertRowBefore(last);
-      g.getRange(last + 1, 1, 1, COLONNE).copyTo(g.getRange(last, 1, 1, COLONNE));
-      g.getRange(last + 1, 1, 1, COLONNE).setValues([riga]);
-      pos = last + 1;
-    } else if (pos === 2) {
-      g.insertRowAfter(2);
-      g.getRange(2, 1, 1, COLONNE).copyTo(g.getRange(3, 1, 1, COLONNE));
-      g.getRange(2, 1, 1, COLONNE).setValues([riga]);
-    } else {
-      g.insertRowBefore(pos);
-      g.getRange(pos, 1, 1, COLONNE).setValues([riga]);
-    }
+    const pos = inserisciOrdinato_(g, riga);
     SpreadsheetApp.flush();
     return { ok: true, row: pos };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/** Modifica di un libro: la riga si trova per autore+titolo originali (non per numero di riga). */
+function aggiorna_(req) {
+  const o = req.orig || {}, riga = riga_(req.book || {});
+  if (!riga[0] || !riga[2]) return { ok: false, error: 'Autore e titolo sono obbligatori' };
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const g = ss.getSheetByName(FOGLIO_GLOBALE);
+    const last = g.getLastRow();
+    const dati = last > 1 ? g.getRange(2, 1, last - 1, 3).getDisplayValues() : [];
+    const kOld = norm_(o.autore) + '|' + norm_(o.titolo), kNew = norm_(riga[0]) + '|' + norm_(riga[2]);
+    const i = dati.findIndex(r => norm_(r[0]) + '|' + norm_(r[2]) === kOld);
+    if (i < 0) return { ok: false, error: 'Libro non trovato nel foglio (forse è stato modificato altrove): premi Aggiorna e riprova.' };
+    if (kNew !== kOld && !req.force && dati.some(r => norm_(r[0]) + '|' + norm_(r[2]) === kNew)) {
+      return { ok: false, duplicate: true, error: 'Esiste già un altro libro con questo autore e titolo' };
+    }
+    const row = i + 2;
+    const prima = i > 0 ? dati[i - 1] : null, dopo = i < dati.length - 1 ? dati[i + 1] : null;
+    const alPosto = (!prima || cmp_(prima[0], prima[2], riga[0], riga[2]) <= 0) && (!dopo || cmp_(riga[0], riga[2], dopo[0], dopo[2]) <= 0);
+    let pos = row;
+    if (alPosto) {
+      g.getRange(row, 1, 1, COLONNE).setValues([riga]);
+    } else {
+      g.deleteRow(row);                    // l'autore o il titolo cambiano posizione alfabetica
+      pos = inserisciOrdinato_(g, riga);
+    }
+    // se cambiano autore o titolo, sposto anche la trama salvata
+    if (kNew !== kOld) {
+      const tr = ss.getSheetByName(FOGLIO_TRAME);
+      if (tr && tr.getLastRow() > 1) {
+        const v = tr.getRange(2, 1, tr.getLastRow() - 1, 2).getDisplayValues();
+        const j = v.findIndex(r => norm_(r[0]) + '|' + norm_(r[1]) === kOld);
+        if (j >= 0) {
+          tr.getRange(j + 2, 1, 1, 2).setValues([[riga[0], riga[2]]]);
+          tr.getRange(j + 2, SPEC_.plot.head.length).setValue(Date.now());
+        }
+      }
+    }
+    SpreadsheetApp.flush();
+    return { ok: true, row: pos, moved: !alPosto };
   } finally {
     lock.releaseLock();
   }

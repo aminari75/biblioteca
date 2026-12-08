@@ -25,6 +25,7 @@
 - **Trama scritta a mano**: se non viene trovata (o è sbagliata) puoi incollarla tu dal pulsante nella finestra Trama. Viene salvata nel foglio **TRAME** (creato in automatico, GLOBALE non viene toccato) e arriva su tutti i dispositivi.
 - **Biografia scritta a mano**: stessa cosa per gli autori, salvata nel foglio **BIOGRAFIE**. Vale per tutti i libri di quell'autore.
 - **Condivisione tra dispositivi**: ogni trama o biografia trovata (e ogni "non trovata") viene scritta nei fogli TRAME e BIOGRAFIE. Gli altri dispositivi la ricevono alla sincronizzazione, senza riscaricarla. Le versioni scritte a mano hanno sempre la precedenza.
+- **Modifica dati**: nella scheda del libro. Salva in GLOBALE (trova la riga per autore+titolo, la risposta in ordine alfabetico se cambiano). Il macrogenere non si modifica: lo calcolano le formule dal genere.
 - **Trame da Calibre**: in Calibre seleziona tutti i libri (Ctrl+A), freccina accanto a **Converti libri > Crea un catalogo dei libri**, formato **CSV**, OK. Calibre aggiunge un libro "Catalog": tasto destro > **Salva su disco** (o Apri cartella contenente) e prendi il file .csv. Nell'app: Impostazioni > **Scegli il file CSV di Calibre**. Riempie solo le trame mancanti o non trovate, mai quelle scritte a mano, e le condivide tramite il foglio TRAME.
 - Privacy: il codice dell'app è pubblico, i dati no. I libri passano solo dal tuo script protetto da PIN e restano in cache sul dispositivo.
 - Se modifichi lo script: Esegui il deployment > Gestisci deployment > modifica > Nuova versione (l'URL resta uguale).
