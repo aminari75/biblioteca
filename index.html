@@ -26,7 +26,7 @@
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
 button,input,select,textarea{font:inherit;color:inherit}
-button{cursor:pointer}
+button{cursor:pointer}button:disabled{opacity:.45;cursor:default}
 :focus-visible{outline:3px solid var(--brass);outline-offset:2px}
 header{background:var(--bind);color:#fbf3ea;padding:18px max(4vw,16px) 22px;padding-top:max(18px,env(safe-area-inset-top))}
 .top{display:flex;align-items:center;gap:12px;flex-wrap:wrap;max-width:1000px;margin:0 auto}
@@ -137,6 +137,9 @@ try{applyPal(localStorage.getItem('bib.pal')||'bordeaux')}catch(e){}
 <dialog id="dSet"><div class="dh"><h2>Impostazioni</h2><button class="x" type="button" data-close aria-label="Chiudi">×</button></div><div class="db">
 <h3 style="font:600 18px Literata,Georgia,serif;margin:4px 0">Colore</h3>
 <div class="pals" id="pals"></div>
+<h3 style="font:600 18px Literata,Georgia,serif;margin:4px 0">Trame e biografie</h3>
+<p class="src" style="border:0;margin:0;padding:0">Lo scaricamento completo richiede tempo (circa 1 secondo a libro): tieni l'app aperta. Se lo interrompi, riparte da dove si era fermato.</p>
+<div id="bulk"></div>
 <h3 style="font:600 18px Literata,Georgia,serif;margin:4px 0">Collegamento al foglio</h3>
 <p>L'app legge e scrive il tuo Google Sheet tramite il tuo script Google. Incolla qui l'indirizzo dell'app web (finisce con <code>/exec</code>) e il PIN che hai scelto nello script.</p>
 <form id="fSet">
@@ -145,7 +148,7 @@ try{applyPal(localStorage.getItem('bib.pal')||'bordeaux')}catch(e){}
   <div class="msg" id="setMsg"></div>
   <div class="row"><button class="primary" type="submit">Salva e sincronizza</button></div>
 </form>
-<p class="src">I dati restano sul tuo dispositivo e nel tuo foglio. Trame (Google Books, Wikipedia) e biografie (Wikipedia) vengono cercate dal dispositivo e salvate lì.</p>
+<p class="src">I dati restano sul tuo dispositivo e nel tuo foglio. Trame (Google Books, Wikipedia, Open Library) e biografie (Wikipedia) vengono cercate dal dispositivo e salvate lì.</p>
 </div></dialog>
 
 <script>
@@ -162,6 +165,15 @@ let cfg=window.__DEMO?{url:'demo',pin:'demo'}:LS.get('bib.cfg',{});
 let data=LS.get('bib.data',null);           // {sheets, books, ts}
 let firstSeen=LS.get('bib.seen',{});        // key -> timestamp prima comparsa
 let plots=LS.get('bib.plots',{});           // key -> {t,src,url,kind,lang,ts} | {none:true,ts}
+/* archivio trame/biografie in IndexedDB (più capiente di localStorage) */
+const DB={db:null,ok:'indexedDB' in window,
+  open(){if(this.db)return Promise.resolve(this.db);return new Promise((res,rej)=>{const r=indexedDB.open('biblioteca',1);r.onupgradeneeded=()=>{r.result.createObjectStore('plots');r.result.createObjectStore('bios')};r.onsuccess=()=>{this.db=r.result;res(r.result)};r.onerror=()=>rej(r.error)})},
+  async all(st){const db=await this.open();return new Promise((res,rej)=>{const out={};const c=db.transaction(st).objectStore(st).openCursor();c.onsuccess=()=>{const cu=c.result;if(cu){out[cu.key]=cu.value;cu.continue()}else res(out)};c.onerror=()=>rej(c.error)})},
+  async put(st,k,v){const db=await this.open();db.transaction(st,'readwrite').objectStore(st).put(v,k)}};
+function save(st,k,obj){
+  if(DB.ok)DB.put(st,k,obj[k]).catch(()=>{DB.ok=false;LS.set('bib.'+st,obj)});
+  else LS.set('bib.'+st,obj);
+}
 let state={q:'',macro:'',fmt:'',sort:'au',shown:80};
 let rows=[];
 
@@ -266,7 +278,7 @@ async function gbooks(b,lang){
   const t=cleanTitle(b[2]),sur=surname(b[0]);
   const q=isCurated(b[0])?`intitle:${t}`:`intitle:${t} inauthor:${sur}`;
   const u=`https://www.googleapis.com/books/v1/volumes?q=${encodeURIComponent(q)}&maxResults=10&printType=books${lang?'&langRestrict='+lang:''}`;
-  const r=await fetch(u);if(!r.ok)throw new Error('Google Books '+r.status);
+  const r=await fetch(u);if(!r.ok)throw Object.assign(new Error('Google Books '+r.status),{limit:r.status===429||r.status===403});
   const j=await r.json();
   const sn=norm(sur).split(' ').pop();
   const cand=(j.items||[]).map(it=>it.volumeInfo||{}).filter(v=>{
@@ -316,12 +328,12 @@ async function openlib(b){
   }
   return null;
 }
+/* Cerca in ordine; se una fonte va in errore (limite o rete) NON segna "non trovata" */
 async function findPlot(b){
-  let p=null;
-  try{p=await gbooks(b,'it')}catch(e){}
-  if(!p)try{p=await wiki(b)}catch(e){}
-  if(!p)try{p=await openlib(b)}catch(e){}
-  if(!p)try{p=await gbooks(b,'')}catch(e){}
+  let p=null,err=null;
+  const tries=[()=>gbooks(b,'it'),()=>wiki(b),()=>openlib(b),()=>gbooks(b,'')];
+  for(const f of tries){if(p)break;try{p=await f()}catch(e){err=err||e}}
+  if(!p&&err)throw err;
   return p;
 }
 async function getPlot(b,force){
@@ -329,7 +341,7 @@ async function getPlot(b,force){
   if(c&&!force&&(!c.none||Date.now()-c.ts<30*864e5))return c;
   const p=await findPlot(b);
   plots[k]=p?{...p,ts:Date.now()}:{none:true,ts:Date.now()};
-  if(!LS.set('bib.plots',plots)){/* spazio pieno: tengo in memoria */}
+  save('plots',k,plots);
   return plots[k];
 }
 async function showPlot(b,force){
@@ -337,7 +349,7 @@ async function showPlot(b,force){
   $('#plB').innerHTML='<p><span class="spin"></span> Cerco la trama su Google Books, Wikipedia e Open Library…</p>';
   if(!$('#dPlot').open)$('#dPlot').showModal();
   let p;
-  try{p=await getPlot(b,force)}catch(e){$('#plB').innerHTML=window.__DEMO?'<p>In questa anteprima la trama non può essere scaricata (la pagina di prova non può collegarsi a Google Books e Wikipedia). Nell\'app pubblicata qui comparirà il testo con la fonte.</p>':'<p>Ricerca non riuscita. Controlla la connessione e riprova.</p>';return}
+  try{p=await getPlot(b,force)}catch(e){$('#plB').innerHTML=window.__DEMO?'<p>In questa anteprima la trama non può essere scaricata (la pagina di prova non può collegarsi a Google Books e Wikipedia). Nell\'app pubblicata qui comparirà il testo con la fonte.</p>':'<p>Ricerca non riuscita: connessione assente o limite giornaliero delle fonti raggiunto. Riprova più tardi.</p>';return}
   if(p.none){
     $('#plB').innerHTML=`<p>Trama non trovata su Google Books, Wikipedia e Open Library. Puoi provare dai link dei negozi nella scheda del libro.</p><p class="src">Nessun testo viene inventato: se una fonte non c'è, la scheda resta vuota.</p><div class="row"><button class="sec" type="button" id="again">Cerca di nuovo</button></div>`;
   }else{
@@ -376,11 +388,12 @@ async function wikiBio(au,years,lang){
 async function getBio(au,years,force){
   const k=norm(au.raw);const c=bios[k];
   if(c&&!force&&(!c.none||Date.now()-c.ts<30*864e5))return c;
-  let r=null;
-  try{r=await wikiBio(au,years,'it')}catch(e){if(window.__DEMO)throw e}
-  if(!r)try{r=await wikiBio(au,years,'en')}catch(e){}
+  let r=null,err=null;
+  try{r=await wikiBio(au,years,'it')}catch(e){err=e}
+  if(!r)try{r=await wikiBio(au,years,'en')}catch(e){err=err||e}
+  if(!r&&err)throw err;
   bios[k]=r?{...r,ts:Date.now()}:{none:true,ts:Date.now()};
-  LS.set('bib.bios',bios);
+  save('bios',k,bios);
   return bios[k];
 }
 async function showBio(b,force){
@@ -400,6 +413,55 @@ async function showBio(b,force){
   $('#plB').innerHTML=out.join('')+`<p class="src">Testi presi solo da Wikipedia, mai scritti dall'app.</p><div class="row"><button class="sec" type="button" id="again">Cerca di nuovo</button></div>`;
   $('#again').onclick=()=>showBio(b,true);
 }
+
+/* ---------- scaricamento di massa con contatori ---------- */
+const fresh=c=>c&&(!c.none||Date.now()-c.ts<30*864e5);
+function authorItems(){
+  const m=new Map();
+  for(const b of (data?.books||[])){const l=authors(b[0]);for(const au of l){const k=norm(au.raw);const ys=l.length===1?(String(b[1]).match(/\d{3,4}/g)||[]):[];const cur=m.get(k);if(!cur||(!cur.years.length&&ys.length))m.set(k,{au,years:ys})}}
+  return [...m.entries()];
+}
+function counts(){
+  const P={tot:0,ok:0,no:0},B={tot:0,ok:0,no:0};
+  for(const b of (data?.books||[])){P.tot++;const c=plots[key(b)];if(c&&!c.none)P.ok++;else if(c)P.no++}
+  for(const [k] of authorItems()){B.tot++;const c=bios[k];if(c&&!c.none)B.ok++;else if(c)B.no++}
+  return {P,B};
+}
+let bulk=null;
+function drawBulk(){
+  if(!$('#bulk'))return;
+  const {P,B}=counts();const f=n=>n.toLocaleString('it-IT');
+  const row=(id,lab,c,word)=>{const done=c.ok+c.no;const pc=c.tot?Math.round(done/c.tot*100):0;const run=bulk&&bulk.kind===id;
+    return `<div style="margin:10px 0 16px"><b>${lab}</b>: ${f(c.ok)} trovate · ${f(c.no)} non trovate · ${f(c.tot-done)} da cercare (su ${f(c.tot)})
+    <div style="height:8px;background:var(--chip);border-radius:4px;margin:8px 0;overflow:hidden"><div style="height:100%;width:${pc}%;background:var(--bind2)"></div></div>
+    <div class="row">${run?`<button class="sec" type="button" data-stop>Ferma</button>`:`<button class="sec" type="button" data-bulk="${id}" ${bulk?'disabled':''}>${c.tot-done?'Scarica tutte le '+word:'Ricontrolla le non trovate'}</button>`}</div>
+    ${run?`<p class="msg">${esc(bulk.msg||'')}</p>`:''}</div>`};
+  $('#bulk').innerHTML=row('plot','Trame',P,'trame')+row('bio','Biografie autori',B,'biografie');
+}
+async function runBulk(kind,recheck){
+  if(bulk||!data)return;
+  bulk={kind,stop:false,msg:'Avvio…'};drawBulk();
+  const items=kind==='plot'?data.books.map(b=>[key(b),b]):authorItems();
+  const store=kind==='plot'?plots:bios;
+  const todo=items.filter(([k])=>recheck?!(store[k]&&!store[k].none):!fresh(store[k]));
+  let i=0,limits=0;
+  for(const [k,it] of todo){
+    if(bulk.stop)break;
+    i++;bulk.msg=`Cerco ${i} di ${todo.length}…`;
+    try{
+      if(kind==='plot')await getPlot(it,recheck);else await getBio(it.au,it.years,recheck);
+      limits=0;await new Promise(r=>setTimeout(r,900));
+    }catch(e){
+      limits++;
+      if(limits>=3){bulk.msg='Le fonti stanno rifiutando le richieste (limite giornaliero o connessione). Riprova più tardi: riparte da dove si è fermato.';drawBulk();await new Promise(r=>setTimeout(r,4000));break}
+      bulk.msg='Limite delle fonti raggiunto: pausa di 60 secondi, poi riprendo…';drawBulk();
+      await new Promise(r=>setTimeout(r,60000));
+    }
+    drawBulk();
+  }
+  bulk=null;drawBulk();
+}
+$('#dSet').addEventListener('click',e=>{const b=e.target.closest('[data-bulk]');if(b){const {P,B}=counts();const c=b.dataset.bulk==='plot'?P:B;runBulk(b.dataset.bulk,c.tot-c.ok-c.no===0)}if(e.target.closest('[data-stop]')&&bulk){bulk.stop=true;bulk.msg='Mi fermo dopo questo libro…';drawBulk()}});
 async function prefetch(list){
   let done=0;
   for(const b of list.slice(0,40)){try{await getPlot(b)}catch(e){}done++;await new Promise(r=>setTimeout(r,800))}
@@ -433,7 +495,7 @@ function drawPals(){
   $('#pals').innerHTML=PALS.map(p=>`<button type="button" class="pal" data-p="${p[0]}" aria-pressed="${p[0]===cur}"><i style="background:${p[2]}"></i>${p[1]}</button>`).join('');
 }
 $('#pals').addEventListener('click',e=>{const b=e.target.closest('.pal');if(!b)return;applyPal(b.dataset.p);try{localStorage.setItem('bib.pal',b.dataset.p)}catch(e){}drawPals()});
-function openSet(){drawPals();$('#s_url').value=cfg.url||'';$('#s_pin').value=cfg.pin||'';$('#setMsg').textContent='';if(!$('#dSet').open)$('#dSet').showModal()}
+function openSet(){drawPals();drawBulk();$('#s_url').value=cfg.url||'';$('#s_pin').value=cfg.pin||'';$('#setMsg').textContent='';if(!$('#dSet').open)$('#dSet').showModal()}
 $('#fSet').addEventListener('submit',async e=>{
   e.preventDefault();
   cfg={url:$('#s_url').value.trim(),pin:$('#s_pin').value.trim()};
@@ -460,6 +522,14 @@ document.addEventListener('visibilitychange',()=>{if(document.visibilityState===
 
 if(data){setStatus(`${data.books.length.toLocaleString('it-IT')} libri (dati salvati)`);build()}
 window._ls=Date.now();sync();
+if(DB.ok)(async()=>{try{
+  const [p,b]=await Promise.all([DB.all('plots'),DB.all('bios')]);
+  for(const [k,v] of Object.entries(plots))if(!p[k]){p[k]=v;DB.put('plots',k,v)}
+  for(const [k,v] of Object.entries(bios))if(!b[k]){b[k]=v;DB.put('bios',k,v)}
+  Object.assign(plots,p);Object.assign(bios,b);
+  try{localStorage.removeItem('bib.plots');localStorage.removeItem('bib.bios')}catch(e){}
+  drawBulk();
+}catch(e){DB.ok=false}})();
 if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
 }
 </script>
