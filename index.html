@@ -196,7 +196,7 @@ async function sync(){
     const now=Date.now();const added=[];
     for(const b of j.books){const k=key(b);if(!firstSeen[k]){firstSeen[k]=before?now:0;if(before&&!before.has(k))added.push(b)}}
     data={sheets:j.sheets,books:j.books,ts:j.ts};
-    await syncManual(j);
+    await syncManual();
     LS.set('bib.data',data);LS.set('bib.seen',firstSeen);
     setStatus(`${j.books.length.toLocaleString('it-IT')} libri · aggiornato ${new Date().toLocaleTimeString('it-IT',{hour:'2-digit',minute:'2-digit'})}`+(added.length?` · <b>${added.length} nuov${added.length>1?'i':'o'}</b>, cerco le trame…`:''));
     build();
@@ -342,7 +342,7 @@ async function getPlot(b,force){
   if(c&&!force&&(!c.none||Date.now()-c.ts<30*864e5))return c;
   const p=await findPlot(b);
   plots[k]=p?{...p,ts:Date.now()}:{none:true,ts:Date.now()};
-  save('plots',k,plots);
+  save('plots',k,plots);enqPlot(b[0],b[2],plots[k],p?'AUTO':'NONE');
   return plots[k];
 }
 async function showPlot(b,force){
@@ -370,9 +370,8 @@ function drawPlot(b,p){
     <div class="row"><button class="primary" type="button" id="man">Modifica</button><button class="sec" type="button" id="del">Elimina</button></div>`;
     $('#del').onclick=()=>{const k=key(b);plots[k]={none:true,ts:0,delPending:true,a:b[0],ti:b[2]};save('plots',k,plots);drawPlot(b,plots[k]);pushManual(b,null)};
   }else{
-    const lang=p.lang&&p.lang!=='it'?` · lingua: ${esc(p.lang)}`:'';
     $('#plB').innerHTML=`<div class="plot">${esc(p.t)}</div>
-    <p class="src">${esc(p.kind)} da ${p.url?`<a href="${esc(p.url)}" target="_blank" rel="noopener">${esc(p.src)}</a>`:esc(p.src)}${p.ed?` (${esc(p.ed)})`:''}${lang}. Se non corrisponde al tuo libro, cerca di nuovo o sostituiscila.</p>
+    <p class="src">${p.url?`<a href="${esc(p.url)}" target="_blank" rel="noopener">${esc(plotLabel(p))}</a>`:esc(plotLabel(p))}. Se non corrisponde al tuo libro, cerca di nuovo o sostituiscila.</p>
     <div class="row"><button class="sec" type="button" id="again">Cerca di nuovo</button><button class="sec" type="button" id="man">Sostituisci a mano</button></div>`;
   }
   const a=$('#again');if(a)a.onclick=()=>showPlot(b,true);
@@ -425,7 +424,7 @@ async function getBio(au,years,force){
   if(!r)try{r=await wikiBio(au,years,'en')}catch(e){err=err||e}
   if(!r&&err)throw err;
   bios[k]=r?{...r,ts:Date.now()}:{none:true,ts:Date.now()};
-  save('bios',k,bios);
+  save('bios',k,bios);enqBio(au.raw,bios[k],r?'AUTO':'NONE');
   return bios[k];
 }
 async function showBio(b,force){
@@ -448,7 +447,7 @@ function drawBio(b,res){
     (r.err?(window.__DEMO?'<p>In questa anteprima la biografia non può essere scaricata. Nell\'app pubblicata qui comparirà il testo da Wikipedia con il link alla fonte.</p>':'<p>Ricerca non riuscita: connessione assente o limite delle fonti. Riprova più tardi.</p>')+`<div class="row"><button class="primary" type="button" data-bman="${i}">Scrivi o incolla la biografia</button></div>`
     :r.none?`<p>Biografia non trovata su Wikipedia.</p><div class="row"><button class="primary" type="button" data-bman="${i}">Scrivi o incolla la biografia</button></div>`
     :r.manual?`<div class="plot">${esc(r.t)}</div><p class="src">Biografia inserita da te${r.note?' · fonte: '+esc(r.note):''} · ${new Date(r.ts).toLocaleDateString('it-IT')}</p><div class="row"><button class="primary" type="button" data-bman="${i}">Modifica</button><button class="sec" type="button" data-bdel="${i}">Elimina</button></div>`
-    :`<div class="plot">${esc(r.t)}</div><p class="src">Da <a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.src)}: ${esc(r.title)}</a>. Se non è la persona giusta, cerca di nuovo o sostituiscila.</p><div class="row"><button class="sec" type="button" data-bman="${i}">Sostituisci a mano</button></div>`)+'</section>').join('')
+    :`<div class="plot">${esc(r.t)}</div><p class="src">Da <a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(bioLabel(r))}</a>. Se non è la persona giusta, cerca di nuovo o sostituiscila.</p><div class="row"><button class="sec" type="button" data-bman="${i}">Sostituisci a mano</button></div>`)+'</section>').join('')
     +`<p class="src">Testi da Wikipedia o inseriti da te, mai scritti dall'app.</p><div class="row"><button class="sec" type="button" id="again">Cerca di nuovo su Wikipedia</button></div>`;
   $('#again').onclick=()=>showBio(b,true);
   $('#plB').querySelectorAll('[data-bman]').forEach(x=>x.onclick=()=>editBio(b,res,+x.dataset.bman));
@@ -505,7 +504,7 @@ async function runBulk(kind,recheck){
     i++;bulk.msg=`Cerco ${i} di ${todo.length}…`;
     try{
       if(kind==='plot')await getPlot(it,recheck);else await getBio(it.au,it.years,recheck);
-      limits=0;await new Promise(r=>setTimeout(r,900));
+      limits=0;if(i%40===0)flush();await new Promise(r=>setTimeout(r,900));
     }catch(e){
       limits++;
       if(limits>=3){bulk.msg='Le fonti stanno rifiutando le richieste (limite giornaliero o connessione). Riprova più tardi: riparte da dove si è fermato.';drawBulk();await new Promise(r=>setTimeout(r,4000));break}
@@ -514,72 +513,56 @@ async function runBulk(kind,recheck){
     }
     drawBulk();
   }
-  bulk=null;drawBulk();
+  bulk=null;drawBulk();flush();
 }
 $('#dSet').addEventListener('click',e=>{const b=e.target.closest('[data-bulk]');if(b){const {P,B}=counts();const c=b.dataset.bulk==='plot'?P:B;runBulk(b.dataset.bulk,c.tot-c.ok-c.no===0)}if(e.target.closest('[data-stop]')&&bulk){bulk.stop=true;bulk.msg='Mi fermo dopo questo libro…';drawBulk()}});
 /* ---------- sincronizzazione trame manuali col foglio TRAME ---------- */
 let manualMsg='';
-async function pushManual(b,p){
-  if(!cfg.url||window.__DEMO)return false;
-  const k=key(b);
-  try{
-    await call({action:'setPlot',autore:b[0],titolo:b[2],trama:p?p.t:'',fonte:p?p.note||'':''});
-    const c=plots[k];if(c){delete c.pending;delete c.delPending;save('plots',k,plots)}
-    return true;
-  }catch(e){
-    manualMsg=/sconosciuta/i.test(e.message)?'Trama salvata solo su questo dispositivo: aggiorna lo script nel foglio per sincronizzarla.':'Trama salvata su questo dispositivo, la invio al foglio alla prossima sincronizzazione.';
-    const s=$('#plB .src');if(s&&$('#dPlot').open)s.textContent+=' · '+manualMsg;
-    return false;
-  }
+/* ---------- trame e biografie condivise tramite i fogli TRAME e BIOGRAFIE ---------- */
+// coda di invio: chiave -> riga; [autore,titolo,testo,fonte,tipo,link] / [autore,testo,fonte,tipo,link]
+let queue=LS.get('bib.queue',{plot:{},bio:{}});let qTimer=null,flushing=null,oldScript=false;
+const plotLabel=p=>p.label||`${p.kind} da ${p.src}${p.ed?` (${p.ed})`:''}${p.lang&&p.lang!=='it'?' · lingua: '+p.lang:''}`;
+const bioLabel=r=>r.label||`${r.src}: ${r.title}`;
+function enqPlot(a,ti,p,tipo){
+  queue.plot[norm(a)+'|'+norm(ti)]=[a,ti,p&&!p.none?p.t:'',p?(p.manual?p.note||'':p.none?'':plotLabel(p)):'',tipo,p&&p.url||''];
+  LS.set('bib.queue',queue);clearTimeout(qTimer);qTimer=setTimeout(flush,8000);
 }
-async function pushBio(raw,r){
-  if(!cfg.url||window.__DEMO)return false;
-  const k=norm(raw);
-  try{
-    await call({action:'setBio',autore:raw,bio:r?r.t:'',fonte:r?r.note||'':''});
-    const c=bios[k];if(c){delete c.pending;delete c.delPending;save('bios',k,bios)}
-    return true;
-  }catch(e){
-    const m=/sconosciuta/i.test(e.message)?'Salvata solo su questo dispositivo: aggiorna lo script nel foglio per sincronizzarla.':'Salvata su questo dispositivo, la invio al foglio alla prossima sincronizzazione.';
-    const s=$('#plB .src');if(s&&$('#dPlot').open)s.textContent+=' · '+m;
-    return false;
-  }
+function enqBio(raw,r,tipo){
+  queue.bio[norm(raw)]=[raw,r&&!r.none?r.t:'',r?(r.manual?r.note||'':r.none?'':bioLabel(r)):'',tipo,r&&r.url||''];
+  LS.set('bib.queue',queue);clearTimeout(qTimer);qTimer=setTimeout(flush,8000);
 }
-async function syncBios(j){
-  for(const [k,c] of Object.entries(bios)){
-    if(c&&(c.pending||c.delPending)&&c.raw)await pushBio(c.raw,c.pending?c:null);
-  }
-  if(!Array.isArray(j.manualBio))return;
-  const seen=new Set();
-  for(const r of j.manualBio){
-    const k=norm(r[0]);seen.add(k);
-    const c=bios[k];if(c&&c.pending)continue;
-    if(!c||!c.manual||c.t!==r[1]||(c.note||'')!==r[2]){bios[k]={t:r[1],manual:true,raw:r[0],note:r[2],src:'Inserita a mano',ts:Date.parse(r[3].replace(' ','T'))||Date.now()};save('bios',k,bios)}
-  }
-  for(const [k,c] of Object.entries(bios)){
-    if(c&&c.manual&&!c.pending&&!seen.has(k)){bios[k]={none:true,ts:0};save('bios',k,bios)}
-  }
+async function flush(){
+  if(flushing)return flushing;
+  flushing=(async()=>{
+    while(!oldScript&&cfg.url&&!window.__DEMO){
+      const pk=Object.keys(queue.plot).slice(0,40),bk=Object.keys(queue.bio).slice(0,40);
+      if(!pk.length&&!bk.length)break;
+      try{await call({action:'putTexts',plot:pk.map(k=>queue.plot[k]),bio:bk.map(k=>queue.bio[k])})}
+      catch(e){if(/sconosciuta/i.test(e.message))oldScript=true;break}
+      for(const k of pk){delete queue.plot[k];const c=plots[k];if(c&&(c.pending||c.delPending)){delete c.pending;delete c.delPending;save('plots',k,plots)}}
+      for(const k of bk){delete queue.bio[k];const c=bios[k];if(c&&(c.pending||c.delPending)){delete c.pending;delete c.delPending;save('bios',k,bios)}}
+      LS.set('bib.queue',queue);
+    }
+  })();
+  try{await flushing}finally{flushing=null}
 }
-async function syncManual(j){
-  await syncBios(j);
-  // 1) invio le modifiche fatte senza connessione
-  const byKey=new Map(j.books.map(b=>[key(b),b]));
-  for(const [k,c] of Object.entries(plots)){
-    if(!(c&&(c.pending||c.delPending)))continue;
-    const b=byKey.get(k)||(c.delPending?[c.a,'',c.ti]:null);if(!b)continue;
-    await pushManual(b,c.pending?c:null);
-  }
-  if(!Array.isArray(j.manual))return;        // script vecchio: niente sync
-  // 2) il foglio TRAME comanda
-  const seen=new Set();
-  for(const r of j.manual){
-    const k=norm(r[0])+'|'+norm(r[1]);seen.add(k);
-    const c=plots[k];if(c&&c.pending)continue;
-    if(!c||!c.manual||c.t!==r[2]||(c.note||'')!==r[3]){plots[k]={t:r[2],manual:true,note:r[3],src:'Inserita a mano',kind:'Trama',ts:Date.parse(r[4].replace(' ','T'))||Date.now()};save('plots',k,plots)}
-  }
-  for(const [k,c] of Object.entries(plots)){
-    if(c&&c.manual&&!c.pending&&!seen.has(k)){plots[k]={none:true,ts:0};save('plots',k,plots)}
-  }
+function pushManual(b,p){enqPlot(b[0],b[2],p,p?'MANUALE':'CANCELLATA');return flush()}
+function pushBio(raw,r){enqBio(raw,r,r?'MANUALE':'CANCELLATA');return flush()}
+async function syncManual(){
+  await flush();
+  if(oldScript||window.__DEMO)return;
+  let j;try{j=await call({action:'texts',since:LS.get('bib.tsince',0)})}catch(e){if(/sconosciuta/i.test(e.message))oldScript=true;return}
+  const apply=(store,st,k,tipo,t,fonte,link,agg)=>{
+    const c=store[k];if(c&&(c.pending||c.delPending))return;
+    store[k]=tipo==='MANUALE'?{t,manual:true,note:fonte,src:'Inserita a mano',ts:agg}
+      :tipo==='AUTO'?{t,label:fonte,url:link,ts:agg}
+      :{none:true,ts:tipo==='CANCELLATA'?0:agg};
+    save(st,k,store);
+  };
+  for(const r of j.plot||[])apply(plots,'plots',norm(r[0])+'|'+norm(r[1]),r[4],r[2],r[3],r[5],r[7]);
+  for(const r of j.bio||[])apply(bios,'bios',norm(r[0]),r[3],r[1],r[2],r[4],r[6]);
+  LS.set('bib.tsince',j.now);
+  drawBulk();
 }
 async function prefetch(list){
   let done=0;

@@ -17,8 +17,8 @@ function doPost(e) {
     if (String(req.pin || '') !== PIN) return out_({ ok: false, error: 'PIN errato' });
     if (req.action === 'list') return out_(lista_());
     if (req.action === 'add') return out_(aggiungi_(req.book || {}, !!req.force));
-    if (req.action === 'setPlot') return out_(salvaTrama_(req));
-    if (req.action === 'setBio') return out_(salvaBio_(req));
+    if (req.action === 'texts') return out_(testi_(Number(req.since) || 0));
+    if (req.action === 'putTexts') return out_(salvaTesti_(req));
     return out_({ ok: false, error: 'Azione sconosciuta' });
   } catch (err) {
     return out_({ ok: false, error: String(err) });
@@ -60,11 +60,7 @@ function lista_() {
       if (i !== undefined && macro[i].indexOf(name) < 0) macro[i].push(name);
     });
   });
-  const tr = ss.getSheetByName(FOGLIO_TRAME);
-  const manual = tr && tr.getLastRow() > 1 ? tr.getRange(2, 1, tr.getLastRow() - 1, 5).getDisplayValues().filter(r => r[2].trim() !== '') : [];
-  const bs = ss.getSheetByName(FOGLIO_BIO);
-  const manualBio = bs && bs.getLastRow() > 1 ? bs.getRange(2, 1, bs.getLastRow() - 1, 4).getDisplayValues().filter(r => r[1].trim() !== '') : [];
-  return { ok: true, sheets: sheets, books: books.map((b, i) => b.concat([macro[i].join('|')])), manual: manual, manualBio: manualBio, ts: new Date().toISOString() };
+  return { ok: true, sheets: sheets, books: books.map((b, i) => b.concat([macro[i].join('|')])), ts: new Date().toISOString() };
 }
 
 function aggiungi_(b, force) {
@@ -119,65 +115,92 @@ function aggiungi_(b, force) {
   }
 }
 
-/** Trame inserite a mano: foglio TRAME (AUTORE, TITOLO, TRAMA, FONTE, DATA). Trama vuota = cancella. */
-function salvaTrama_(req) {
-  const autore = String(req.autore || '').trim(), titolo = String(req.titolo || '').trim();
-  if (!autore || !titolo) return { ok: false, error: 'Autore e titolo mancanti' };
-  const lock = LockService.getScriptLock();
-  lock.waitLock(20000);
-  try {
-    const ss = SpreadsheetApp.getActiveSpreadsheet();
-    let sh = ss.getSheetByName(FOGLIO_TRAME);
-    if (!sh) {
-      sh = ss.insertSheet(FOGLIO_TRAME);
-      sh.getRange(1, 1, 1, 5).setValues([['AUTORE', 'TITOLO', 'TRAMA', 'FONTE', 'DATA']]).setFontWeight('bold');
-      sh.setFrozenRows(1);
-      sh.setColumnWidth(3, 600);
+/* ===== Trame e biografie condivise tra dispositivi =====
+ * TRAME:     AUTORE, TITOLO, TRAMA, FONTE, TIPO, LINK, DATA, AGG
+ * BIOGRAFIE: AUTORE, BIOGRAFIA, FONTE, TIPO, LINK, DATA, AGG
+ * TIPO: MANUALE (scritta da te, mai sovrascritta), AUTO (trovata online), NONE (non trovata), CANCELLATA.
+ * AGG: momento dell'ultima modifica (millisecondi), serve all'app per scaricare solo le novità.
+ */
+const SPEC_ = {
+  plot: { name: FOGLIO_TRAME, head: ['AUTORE', 'TITOLO', 'TRAMA', 'FONTE', 'TIPO', 'LINK', 'DATA', 'AGG'], keys: 2, w: 3 },
+  bio:  { name: FOGLIO_BIO,   head: ['AUTORE', 'BIOGRAFIA', 'FONTE', 'TIPO', 'LINK', 'DATA', 'AGG'], keys: 1, w: 2 }
+};
+
+function foglio_(kind) {
+  const sp = SPEC_[kind], ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sh = ss.getSheetByName(sp.name);
+  const n = sp.head.length;
+  if (!sh) {
+    sh = ss.insertSheet(sp.name);
+  } else {
+    const h = sh.getRange(1, 1, 1, Math.max(sh.getLastColumn(), 1)).getDisplayValues()[0];
+    if (h[sp.keys + 2] === 'DATA') {           // formato della versione precedente: converto
+      const last = sh.getLastRow();
+      const old = last > 1 ? sh.getRange(2, 1, last - 1, sp.keys + 3).getDisplayValues() : [];
+      const now = Date.now();
+      const rows = old.filter(r => r[sp.keys].trim() !== '').map(r => r.slice(0, sp.keys + 2).concat(['MANUALE', '', r[sp.keys + 2], now]));
+      sh.clear();
+      if (rows.length) sh.getRange(2, 1, rows.length, n).setValues(rows);
     }
-    const n = sh.getLastRow();
-    const k = norm_(autore) + '|' + norm_(titolo);
-    let row = 0;
-    if (n > 1) {
-      const v = sh.getRange(2, 1, n - 1, 2).getDisplayValues();
-      for (let i = 0; i < v.length; i++) if (norm_(v[i][0]) + '|' + norm_(v[i][1]) === k) { row = i + 2; break; }
-    }
-    const trama = String(req.trama || '').trim();
-    if (!trama) { if (row) sh.deleteRow(row); return { ok: true, deleted: !!row }; }
-    const val = [[autore, titolo, trama, String(req.fonte || '').trim(), Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm')]];
-    if (row) sh.getRange(row, 1, 1, 5).setValues(val); else sh.appendRow(val[0]);
-    return { ok: true };
-  } finally {
-    lock.releaseLock();
   }
+  if (sh.getRange(1, 1).getDisplayValue() !== 'AUTORE' || sh.getRange(1, n).getDisplayValue() !== 'AGG') {
+    sh.getRange(1, 1, 1, n).setValues([sp.head]).setFontWeight('bold');
+    sh.setFrozenRows(1);
+    sh.setColumnWidth(sp.w, 600);
+  }
+  return sh;
 }
 
-/** Biografie inserite a mano: foglio BIOGRAFIE (AUTORE, BIOGRAFIA, FONTE, DATA). Biografia vuota = cancella. */
-function salvaBio_(req) {
-  const autore = String(req.autore || '').trim();
-  if (!autore) return { ok: false, error: 'Autore mancante' };
+function righe_(sh, n) {
+  const last = sh.getLastRow();
+  return last > 1 ? sh.getRange(2, 1, last - 1, n).getValues() : [];
+}
+
+function testi_(since) {
+  const out = { ok: true, now: Date.now() };
+  ['plot', 'bio'].forEach(kind => {
+    const sp = SPEC_[kind];
+    const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(sp.name);
+    const n = sp.head.length;
+    out[kind] = sh ? righe_(sh, n).filter(r => Number(r[n - 1]) > since && String(r[0]).trim() !== '')
+      .map(r => r.map((x, i) => i === n - 1 ? Number(x) : String(x))) : [];
+  });
+  return out;
+}
+
+function salvaTesti_(req) {
   const lock = LockService.getScriptLock();
-  lock.waitLock(20000);
+  lock.waitLock(30000);
   try {
-    const ss = SpreadsheetApp.getActiveSpreadsheet();
-    let sh = ss.getSheetByName(FOGLIO_BIO);
-    if (!sh) {
-      sh = ss.insertSheet(FOGLIO_BIO);
-      sh.getRange(1, 1, 1, 4).setValues([['AUTORE', 'BIOGRAFIA', 'FONTE', 'DATA']]).setFontWeight('bold');
-      sh.setFrozenRows(1);
-      sh.setColumnWidth(2, 600);
-    }
-    const n = sh.getLastRow();
-    const k = norm_(autore);
-    let row = 0;
-    if (n > 1) {
-      const v = sh.getRange(2, 1, n - 1, 1).getDisplayValues();
-      for (let i = 0; i < v.length; i++) if (norm_(v[i][0]) === k) { row = i + 2; break; }
-    }
-    const bio = String(req.bio || '').trim();
-    if (!bio) { if (row) sh.deleteRow(row); return { ok: true, deleted: !!row }; }
-    const val = [[autore, bio, String(req.fonte || '').trim(), Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm')]];
-    if (row) sh.getRange(row, 1, 1, 4).setValues(val); else sh.appendRow(val[0]);
-    return { ok: true };
+    const res = { ok: true, saved: 0, skipped: 0 };
+    ['plot', 'bio'].forEach(kind => {
+      const items = req[kind] || [];
+      if (!items.length) return;
+      const sp = SPEC_[kind], n = sp.head.length, sh = foglio_(kind);
+      const rows = righe_(sh, n);
+      const idx = {};
+      rows.forEach((r, i) => { idx[r.slice(0, sp.keys).map(norm_).join('|')] = i; });
+      const now = Date.now();
+      const data = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm');
+      const nuove = [];
+      items.forEach(it => {
+        // it = [autore, (titolo), testo, fonte, tipo, link]
+        const k = it.slice(0, sp.keys).map(norm_).join('|');
+        const tipo = String(it[sp.keys + 2] || 'AUTO');
+        const riga = it.slice(0, sp.keys + 4).map(x => { const s = String(x == null ? '' : x).slice(0, 49000); return /^[=+\-@]/.test(s) ? "'" + s : s; }).concat([data, now]);
+        const i = idx[k];
+        if (i !== undefined && i >= rows.length) { nuove[i - rows.length] = riga; res.saved++; return; }
+        if (i !== undefined) {
+          if (String(rows[i][sp.keys + 2]) === 'MANUALE' && tipo !== 'MANUALE' && tipo !== 'CANCELLATA') { res.skipped++; return; }
+          sh.getRange(i + 2, 1, 1, n).setValues([riga]);
+        } else {
+          idx[k] = rows.length + nuove.length; nuove.push(riga);
+        }
+        res.saved++;
+      });
+      if (nuove.length) sh.getRange(sh.getLastRow() + 1, 1, nuove.length, n).setValues(nuove);
+    });
+    return res;
   } finally {
     lock.releaseLock();
   }
